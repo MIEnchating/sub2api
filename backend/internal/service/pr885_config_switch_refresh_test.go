@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/mihomo"
-	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/stretchr/testify/require"
 )
@@ -128,7 +127,7 @@ func pr885ConfigSwitchRequireLeaseReturned(t *testing.T, accountID int64) {
 	require.Equal(t, int64(1), next.ProxyID, "completed/error/canceled request must return its A lease")
 }
 
-func pr885RunConfigSwitchRefresh(t *testing.T, images bool, singleProxy int64, control string) {
+func pr885RunConfigSwitchRefresh(t *testing.T, singleProxy int64, control string) {
 	t.Helper()
 	var mu sync.Mutex
 	var observed []requestProxyObservation
@@ -145,15 +144,6 @@ func pr885RunConfigSwitchRefresh(t *testing.T, images bool, singleProxy int64, c
 			_, _ = io.WriteString(w, "{}")
 			return
 		}
-		if images {
-			resp := openAIImagesJSONResponse()
-			defer resp.Body.Close()
-			for k, v := range resp.Header {
-				w.Header()[k] = v
-			}
-			_, _ = io.Copy(w, resp.Body)
-			return
-		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = io.WriteString(w, bpsRequestCompletedWire)
 	}
@@ -165,9 +155,7 @@ func pr885RunConfigSwitchRefresh(t *testing.T, images bool, singleProxy int64, c
 	account.Credentials = reader.account.Credentials
 	account.Extra[OpenAIProxyModeKey] = OpenAIProxyModeRequest
 	account.Extra[OpenAIProxyIDsKey] = []int64{1}
-	// Include both exercised models: restricting this to the image model makes
-	// Forward deliberately select its ordinary Codex passthrough instead of BPS.
-	account.Extra["openai_excel_bps_models"] = []any{"gpt-image-2", "gpt-6-astra"}
+	account.Extra["openai_excel_bps_models"] = []any{"gpt-6-astra"}
 	mihomo.SetBPSStaticRequestGroups(map[int64][]int64{account.ID: {1, 2}})
 	accounts := &pr885ConfigSwitchAccounts{account: pr885ConfigSwitchClone(account), proxies: gateway.proxyRepo, ready: make(chan context.Context, 1), resume: make(chan struct{})}
 	var resumeOnce sync.Once
@@ -180,13 +168,6 @@ func pr885RunConfigSwitchRefresh(t *testing.T, images bool, singleProxy int64, c
 	reauth.oauth.oauthClient = &pr885ConfigSwitchOAuth{excelRefreshTestClient: &excelRefreshTestClient{credentials: excelTestCredentials("fresh", time.Now().Add(time.Hour))}, directURL: direct.URL}
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
-	cancelRequest := cancel
-	if images && control == "cancel" {
-		// Images intentionally detaches ordinary client cancellation. Cancel the
-		// production upstream owner so this control stops the actual route scope.
-		ctx, cancelRequest = WithAPIKeyAdmissionOwner(ctx)
-		defer cancelRequest()
-	}
 	type requestResult struct {
 		status int
 		body   string
@@ -194,18 +175,8 @@ func pr885RunConfigSwitchRefresh(t *testing.T, images bool, singleProxy int64, c
 	}
 	done := make(chan requestResult, 1)
 	go func() {
-		if !images {
-			status, body, err := forwardLocalBPSRequest(ctx, gateway, account, []byte(`{"model":"gpt-6-astra","input":"config switch","stream":true}`))
-			done <- requestResult{status: status, body: body, err: err}
-			return
-		}
-		body := []byte(`{"model":"gpt-image-2","prompt":"config switch"}`)
-		c, _ := newOpenAIImagesTestContext(t, body)
-		parsed, err := gateway.ParseOpenAIImagesRequest(c, body)
-		if err == nil {
-			_, err = gateway.ForwardImages(ctx, c, account, body, parsed, "")
-		}
-		done <- requestResult{err: err}
+		status, body, err := forwardLocalBPSRequest(ctx, gateway, account, []byte(`{"model":"gpt-6-astra","input":"config switch","stream":true}`))
+		done <- requestResult{status: status, body: body, err: err}
 	}()
 	var barrierCtx context.Context
 	select {
@@ -246,7 +217,7 @@ func pr885RunConfigSwitchRefresh(t *testing.T, images bool, singleProxy int64, c
 		require.Equal(t, []int64{1}, fresh.OpenAIRequestProxyIDs())
 	}
 	if control == "cancel" {
-		cancelRequest()
+		cancel()
 		require.ErrorIs(t, ctx.Err(), context.Canceled)
 		require.ErrorIs(t, barrierCtx.Err(), context.Canceled)
 	}
@@ -283,18 +254,12 @@ func pr885RunConfigSwitchRefresh(t *testing.T, images bool, singleProxy int64, c
 	}
 	require.Error(t, completed.err, "fresh single configuration must explicitly reject the request route")
 	require.Empty(t, seen, "config-switch rejection must precede every refresh/inference send")
-	if images {
-		require.Equal(t, "OPENAI_PROXY_UNAVAILABLE", infraerrors.Reason(completed.err))
-		require.Equal(t, http.StatusServiceUnavailable, infraerrors.Code(completed.err))
-	} else {
-		// Forward intentionally translates credential failures into its public
-		// BPS error; that boundary does not preserve the underlying error.
-		var rejected *excelBPSForwardError
-		require.ErrorAs(t, completed.err, &rejected)
-		require.Equal(t, "basispoints_auth_unavailable", rejected.code)
-		require.Equal(t, http.StatusBadGateway, completed.status)
-		require.JSONEq(t, `{"error":{"type":"server_error","code":"basispoints_auth_unavailable","message":"Excel OAuth credential is unavailable; see Credential Operations"}}`, completed.body)
-	}
+
+	var rejected *excelBPSForwardError
+	require.ErrorAs(t, completed.err, &rejected)
+	require.Equal(t, "basispoints_auth_unavailable", rejected.code)
+	require.Equal(t, http.StatusBadGateway, completed.status)
+	require.JSONEq(t, `{"error":{"type":"server_error","code":"basispoints_auth_unavailable","message":"Excel OAuth credential is unavailable; see Credential Operations"}}`, completed.body)
 }
 
 func TestExcelBPSRequestProxyConfigSwitchForward(t *testing.T) {
@@ -302,21 +267,11 @@ func TestExcelBPSRequestProxyConfigSwitchForward(t *testing.T) {
 		name  string
 		proxy int64
 	}{{"single_B", 2}, {"single_empty", 0}} {
-		t.Run(tc.name, func(t *testing.T) { pr885RunConfigSwitchRefresh(t, false, tc.proxy, "") })
-	}
-}
-func TestExcelBPSRequestProxyConfigSwitchImages(t *testing.T) {
-	for _, tc := range []struct {
-		name  string
-		proxy int64
-	}{{"single_B", 2}, {"single_empty", 0}} {
-		t.Run(tc.name, func(t *testing.T) { pr885RunConfigSwitchRefresh(t, true, tc.proxy, "") })
+		t.Run(tc.name, func(t *testing.T) { pr885RunConfigSwitchRefresh(t, tc.proxy, "") })
 	}
 }
 func TestExcelBPSRequestProxyConfigSwitchControls(t *testing.T) {
-	for _, images := range []bool{false, true} {
-		for _, control := range []string{"refresh_error", "cancel"} {
-			t.Run(fmt.Sprintf("images_%t/%s", images, control), func(t *testing.T) { pr885RunConfigSwitchRefresh(t, images, 2, control) })
-		}
+	for _, control := range []string{"refresh_error", "cancel"} {
+		t.Run(control, func(t *testing.T) { pr885RunConfigSwitchRefresh(t, 2, control) })
 	}
 }

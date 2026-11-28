@@ -205,7 +205,7 @@ func TestAttemptCreditsOveragesRetryUsesAccount429RetryBudget(t *testing.T) {
 	}
 }
 
-func TestHandleSmartRetryContinuesOriginalFlowAfterCredits429BudgetIsExhausted(t *testing.T) {
+func TestHandleSmartRetrySwitchesAfterCredits429BudgetIsExhausted(t *testing.T) {
 	final429Body := []byte(`{"error":{"status":"RESOURCE_EXHAUSTED","message":"Resource has been exhausted"}}`)
 	upstream := &mockSmartRetryUpstream{
 		responses: []*http.Response{{
@@ -239,9 +239,12 @@ func TestHandleSmartRetryContinuesOriginalFlowAfterCredits429BudgetIsExhausted(t
 		httpUpstream:   upstream,
 		accountRepo:    repo,
 		requestedModel: "test",
-		handleError: func(_ context.Context, _ string, _ *Account, statusCode int, _ http.Header, _ []byte, _ string, _ int64, _ string, _ bool) *handleModelRateLimitResult {
+		handleError: func(_ context.Context, _ string, cooledAccount *Account, statusCode int, _ http.Header, body []byte, model string, _ int64, _ string, _ bool) *handleModelRateLimitResult {
 			handleErrorCalls++
+			require.Same(t, account, cooledAccount)
 			require.Equal(t, http.StatusTooManyRequests, statusCode)
+			require.Equal(t, antigravity429QuotaExhausted, classifyAntigravity429(body))
+			require.Equal(t, "test", model)
 			return nil
 		},
 	}
@@ -262,10 +265,11 @@ func TestHandleSmartRetryContinuesOriginalFlowAfterCredits429BudgetIsExhausted(t
 	)
 
 	require.NotNil(t, result)
-	require.Equal(t, smartRetryActionContinue, result.action)
+	require.Equal(t, smartRetryActionBreakWithResp, result.action)
+	require.Equal(t, &AntigravityAccountSwitchError{OriginalAccountID: account.ID, RateLimitedModel: "test"}, result.switchError)
 	require.Nil(t, result.resp)
-	require.Zero(t, handleErrorCalls, "the normal outer error path must apply the final 429 side effect exactly once")
-	require.Len(t, upstream.calls, 2, "credits 请求只消费一次共享透明预算，随后交回官方外层流程")
+	require.Equal(t, 1, handleErrorCalls, "the original quota exhaustion triggers exactly one cooldown")
+	require.Len(t, upstream.calls, 2, "credits 请求只消费一次共享透明预算，随后切换账号")
 	require.Len(t, repo.modelRateLimitCalls, 1)
 	require.Equal(t, creditsExhaustedKey, repo.modelRateLimitCalls[0].modelKey)
 }

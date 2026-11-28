@@ -112,7 +112,7 @@ func testBPSRequestProxyAccountAdmission(t *testing.T, addr string, realRedis bo
 			release, result := handlers[node].acquireResponsesAccountSlot(c, nil, "", selection, false, &streamStarted, zap.NewNop())
 			return release, result, recorder
 		}
-		release, result := handlers[node].acquireOpenAIAccountSlot(c, nil, "", selection, false, &streamStarted, zap.NewNop(), nil)
+		release, result := handlers[node].acquireOpenAIAccountSlot(c, nil, "", selection, false, &streamStarted, zap.NewNop(), nil, nil)
 		return release, result, recorder
 	}
 

@@ -3322,14 +3322,15 @@ func TestOpenAIGatewayServiceRecordUsage_OutboundTierIgnoresUpstreamTier(t *test
 		model              string
 		multiplier         float64
 		customerMultiplier float64
+		statsMultiplier    float64
 		freeUltrafast      bool
 	}{
-		{name: "priority", tier: "priority", model: "gpt-5.4", multiplier: 2, customerMultiplier: 2},
-		{name: "ultrafast", tier: "ultrafast", model: "gpt-6-astra", multiplier: 6, customerMultiplier: 6},
-		{name: "default", tier: "default", model: "gpt-5.4", multiplier: 1, customerMultiplier: 1},
-		{name: "flex", tier: "flex", model: "gpt-5.4", multiplier: 0.5, customerMultiplier: 0.5},
-		{name: "free ultrafast", tier: "ultrafast", model: "gpt-6-astra", multiplier: 6, customerMultiplier: 1, freeUltrafast: true},
-		{name: "fast fallback with only free ultrafast", tier: "priority", model: "gpt-5.4", multiplier: 2, customerMultiplier: 2, freeUltrafast: true},
+		{name: "priority", tier: "priority", model: "gpt-5.4", multiplier: 2, customerMultiplier: 2, statsMultiplier: 2},
+		{name: "ultrafast", tier: "ultrafast", model: "gpt-6-astra", multiplier: 6, customerMultiplier: 6, statsMultiplier: 6},
+		{name: "default", tier: "default", model: "gpt-5.4", multiplier: 1, customerMultiplier: 1, statsMultiplier: 1},
+		{name: "flex", tier: "flex", model: "gpt-5.4", multiplier: 0.5, customerMultiplier: 0.5, statsMultiplier: 0.5},
+		{name: "free ultrafast", tier: "ultrafast", model: "gpt-6-astra", multiplier: 6, customerMultiplier: 1, statsMultiplier: 1, freeUltrafast: true},
+		{name: "fast fallback with only free ultrafast", tier: "priority", model: "gpt-5.4", multiplier: 2, customerMultiplier: 2, statsMultiplier: 2, freeUltrafast: true},
 	} {
 		for _, accountType := range []string{AccountTypeAPIKey, AccountTypeOAuth, AccountTypeSetupToken} {
 			for _, observed := range []string{"", "default", "standard", "flex", "priority", "ultrafast", "turbo"} {
@@ -3383,7 +3384,7 @@ func TestOpenAIGatewayServiceRecordUsage_OutboundTierIgnoresUpstreamTier(t *test
 						require.InDelta(t, base.TotalCost*tierCase.multiplier, log.TotalCost, 1e-10)
 						require.InDelta(t, base.TotalCost*tierCase.customerMultiplier*0.5, log.ActualCost, 1e-10)
 						require.NotNil(t, log.AccountStatsCost)
-						require.InDelta(t, base.TotalCost*tierCase.multiplier, *log.AccountStatsCost, 1e-10)
+						require.InDelta(t, base.TotalCost*tierCase.statsMultiplier, *log.AccountStatsCost, 1e-10)
 						if billingPath == "atomic" {
 							require.Equal(t, 1, billingRepo.calls)
 							require.Equal(t, tierCase.tier, billingRepo.lastCmd.ServiceTier)

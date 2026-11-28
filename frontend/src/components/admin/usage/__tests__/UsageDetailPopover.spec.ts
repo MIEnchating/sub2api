@@ -2,13 +2,17 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import UsageDetailPopover from '../UsageDetailPopover.vue'
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
 it.each([{ left: 730, top: 8 }, { left: 10, top: 500 }])('positions the measured desktop panel at viewport edges ($left,$top)', async ({ left, top }) => {
-  Object.defineProperty(window, 'innerWidth', { value: 768, configurable: true })
-  Object.defineProperty(window, 'innerHeight', { value: 600, configurable: true })
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 360, height: 460 } as DOMRect)
+  vi.stubGlobal('innerWidth', 768)
+  vi.stubGlobal('innerHeight', 600)
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 360, 460))
   const wrapper = mount(UsageDetailPopover, {
-    props: { show: true, title: 'Details', anchor: { left, right: left + 20, top, height: 20 } as DOMRect },
+    props: { show: true, title: 'Details', anchor: new DOMRect(left, top, 20, 20) },
     slots: { default: '<p>Localized, long details</p>' },
     global: { stubs: { Teleport: true } },
   })
@@ -20,7 +24,7 @@ it.each([{ left: 730, top: 8 }, { left: 10, top: 500 }])('positions the measured
     expect(x + 360).toBeLessThanOrEqual(760)
     expect(y).toBeGreaterThanOrEqual(8)
     expect(y + 460).toBeLessThanOrEqual(592)
-    await wrapper.setProps({ anchor: { left: 400, right: 420, top: 290, height: 20 } as DOMRect })
+    await wrapper.setProps({ anchor: new DOMRect(400, 290, 20, 20) })
     await flushPromises()
     expect(parseFloat((wrapper.get('[role="tooltip"]').element as HTMLElement).style.top)).toBe(70)
   } finally { wrapper.unmount() }

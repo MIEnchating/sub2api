@@ -55,19 +55,18 @@ func TestStream_ReasoningOnlyFailsWithoutSynthesizingVisibleText(t *testing.T) {
 			state.FinishReason = finish
 			events = append(events, FinalizeChatCompletionsResponsesStream(state)...)
 			require.Empty(t, FinalizeChatCompletionsResponsesStream(state))
-			terminalCount := 0
 			for _, event := range events {
 				require.NotEqual(t, "response.output_text.delta", event.Type)
-				require.NotEqual(t, "response.completed", event.Type)
-				if event.Type == "response.failed" {
-					terminalCount++
-					require.Equal(t, "failed", event.Response.Status)
-					require.Equal(t, "upstream_reasoning_only", event.Response.Error.Code)
-					require.Equal(t, state.ReasoningItemID, event.Response.Output[0].ID)
-					require.Empty(t, event.Response.Output[1].Content[0].Text)
-				}
 			}
-			require.Equal(t, 1, terminalCount)
+			terminals := terminalEvents(events)
+			require.Len(t, terminals, 1)
+			terminal := terminals[0]
+			require.Equal(t, "response.failed", terminal.Type)
+			require.Equal(t, "failed", terminal.Response.Status)
+			require.Nil(t, terminal.Response.IncompleteDetails)
+			require.Equal(t, "upstream_reasoning_only", terminal.Response.Error.Code)
+			require.Equal(t, state.ReasoningItemID, terminal.Response.Output[0].ID)
+			require.Empty(t, terminal.Response.Output[1].Content[0].Text)
 		})
 	}
 }
@@ -263,6 +262,8 @@ func TestStream_ValidToolCallAtOutputLimitKeepsIncompleteResponse(t *testing.T) 
 			sawArgsDone = true
 			require.Equal(t, `{}`, event.Arguments)
 		case "response.completed":
+			t.Fatalf("length-truncated stream must terminate with response.incomplete, got response.completed")
+		case "response.incomplete":
 			require.NotNil(t, event.Response)
 			sawIncomplete = event.Response.Status == "incomplete"
 		}

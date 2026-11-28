@@ -54,7 +54,7 @@
   ],
   "fork_image_generation": {
     "name": "fork 生图二开",
-    "path_pattern": "(^|/)(?:backend/internal/qqbot/(?:chat_image_tool|image_edit|image_intent|image_output|image_progress|setup_image)[^/]*\\.go|backend/internal/handler/(?:image_task_error_message|moderation_upstream_images)_test[.]go|backend/internal/service/(?:openai_excel_bps_images|openai_images_allowlist|openai_images_(?:form_compat|billing_error)_test|openai_image_routing|image_intent_prefilter_test|image_task_error_message_test)[^/]*\\.go|frontend/src/components/(?:admin/qqbot/QQBotImageAISettings|account/ExtraImageModelsField)\\.vue)$",
+    "path_pattern": "^(?:backend/internal/qqbot/(?:chat_image_tool|image_edit|image_intent|image_output|image_progress|setup_image)[^/]*\\.go|backend/internal/handler/(?:image_task_error_message|moderation_upstream_images)_test[.]go|backend/internal/service/(?:openai_excel_bps_images|openai_images_allowlist|openai_images_(?:form_compat|billing_error)_test|openai_image_routing|image_intent_prefilter_test|image_task_error_message_test|pr885_images_refresh_test)[^/]*\\.go|frontend/src/components/(?:admin/qqbot/QQBotImageAISettings|account/ExtraImageModelsField)\\.vue|frontend/src/utils/extraImageModels[.]ts|[.]github/workflows/issue765-image-scheduler[.]yml)$",
     "content_pattern": "json:\"(?:image_enabled|image_ai_connection|image_site_api_key_id|image_daily_limit)\"|\\bimage_generate\\b|/images/(?:generations|edits)",
     "content_roots": [
       "backend/internal/qqbot/"

@@ -170,7 +170,8 @@ func (s *GeminiMessagesCompatService) SelectAccountForModelWithExclusions(ctx co
 		return nil, fmt.Errorf("query accounts failed: %w", err)
 	}
 	// 强制平台模式下，分组中找不到账户时回退查询全部
-	if len(accounts) == 0 && groupID != nil && hasForcePlatform && strictFailoverStateFrom(ctx) == nil {
+	_, primaryOnly := primaryOnlyGroupFromContext(ctx)
+	if len(accounts) == 0 && groupID != nil && hasForcePlatform && !primaryOnly && strictFailoverStateFrom(ctx) == nil {
 		accounts, err = s.listSchedulableAccountsOnce(ctx, nil, platform, hasForcePlatform)
 		if err != nil {
 			return nil, fmt.Errorf("query accounts failed: %w", err)
@@ -294,6 +295,9 @@ func (s *GeminiMessagesCompatService) isAccountUsableForRequestWithPrecheck(
 	useMixedScheduling bool,
 	precheckResult map[int64]bool,
 ) bool {
+	if !accountAllowedByAPIKeyGroup(ctx, account) {
+		return false
+	}
 	// 检查模型调度能力
 	// Check model scheduling capability
 	if account == nil || !strictFailoverAllows(ctx, account.ID) || !account.IsSchedulableForModelWithContext(ctx, requestedModel) {
@@ -405,7 +409,12 @@ func (s *GeminiMessagesCompatService) buildPreCheckUsageResultMap(ctx context.Co
 
 	candidates := make([]*Account, 0, len(accounts))
 	for i := range accounts {
-		candidates = append(candidates, &accounts[i])
+		if accountAllowedByAPIKeyGroup(ctx, &accounts[i]) {
+			candidates = append(candidates, &accounts[i])
+		}
+	}
+	if len(candidates) == 0 {
+		return nil
 	}
 
 	result, err := s.rateLimitService.PreCheckUsageBatch(ctx, candidates, requestedModel)
@@ -442,6 +451,9 @@ func (s *GeminiMessagesCompatService) getSchedulableAccount(ctx context.Context,
 }
 
 func (s *GeminiMessagesCompatService) hydrateSelectedAccount(ctx context.Context, account *Account) (*Account, error) {
+	if !accountAllowedByAPIKeyGroup(ctx, account) {
+		return nil, ErrAPIKeyPrimaryGroupRequired
+	}
 	if account != nil && account.IsUpstreamBillingRateLimited() {
 		return nil, ErrNoAvailableAccounts
 	}
@@ -455,13 +467,27 @@ func (s *GeminiMessagesCompatService) hydrateSelectedAccount(ctx context.Context
 	if hydrated == nil {
 		return nil, fmt.Errorf("selected gemini account %d not found during hydration", account.ID)
 	}
+	if !accountAllowedByAPIKeyGroup(ctx, hydrated) {
+		return nil, ErrAPIKeyPrimaryGroupRequired
+	}
 	if hydrated.IsUpstreamBillingRateLimited() {
 		return nil, ErrNoAvailableAccounts
 	}
 	return hydrated, nil
 }
 
-func (s *GeminiMessagesCompatService) listSchedulableAccountsOnce(ctx context.Context, groupID *int64, platform string, hasForcePlatform bool) ([]Account, error) {
+func (s *GeminiMessagesCompatService) listSchedulableAccountsOnce(ctx context.Context, groupID *int64, platform string, hasForcePlatform bool) (accountsResult []Account, resultErr error) {
+	if primaryID, constrained := primaryOnlyGroupFromContext(ctx); constrained {
+		if groupID != nil && *groupID != primaryID {
+			return nil, ErrAPIKeyPrimaryGroupRequired
+		}
+		groupID = &primaryID
+		// Snapshot slices can be shared with other requests. Filter into a new
+		// slice before any model usage precheck or forced-platform fallback.
+		defer func() {
+			accountsResult = filterAPIKeyGroupAccounts(ctx, accountsResult)
+		}()
+	}
 	if accounts, strict := strictFailoverAccounts(ctx, groupID); strict {
 		return accounts, nil
 	}
@@ -481,7 +507,7 @@ func (s *GeminiMessagesCompatService) listSchedulableAccountsOnce(ctx context.Co
 	switch {
 	case groupID != nil:
 		accounts, err = s.accountRepo.ListSchedulableByGroupIDAndPlatforms(ctx, *groupID, queryPlatforms)
-	case s.cfg != nil && s.cfg.RunMode == config.RunModeSimple:
+	case simpleModeAccountScope(ctx, s.cfg):
 		accounts, err = s.accountRepo.ListSchedulableByPlatforms(ctx, queryPlatforms)
 	default:
 		accounts, err = s.accountRepo.ListSchedulableUngroupedByPlatforms(ctx, queryPlatforms)
@@ -547,6 +573,9 @@ func (s *GeminiMessagesCompatService) HasAntigravityAccounts(ctx context.Context
 }
 
 func (s *GeminiMessagesCompatService) Forward(ctx context.Context, c *gin.Context, account *Account, body []byte) (*ForwardResult, error) {
+	if !accountAllowedByAPIKeyGroup(ctx, account) {
+		return nil, ErrAPIKeyPrimaryGroupRequired
+	}
 	if account.gatewayProtocolsPending() {
 		view, err := s.gatewayProtocolAccount(ctx, account, "gemini", gatewayProtocolBodyModel(body))
 		if err != nil {
@@ -1151,6 +1180,9 @@ func isGeminiSignatureRelatedError(respBody []byte) bool {
 }
 
 func (s *GeminiMessagesCompatService) ForwardNative(ctx context.Context, c *gin.Context, account *Account, originalModel string, action string, stream bool, body []byte) (*ForwardResult, error) {
+	if !accountAllowedByAPIKeyGroup(ctx, account) {
+		return nil, ErrAPIKeyPrimaryGroupRequired
+	}
 	if account.gatewayProtocolsPending() {
 		view, err := s.gatewayProtocolAccount(ctx, account, "gemini", originalModel)
 		if err != nil {

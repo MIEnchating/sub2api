@@ -36,8 +36,6 @@ const localizedMessages: Record<'en' | 'zh', Record<string, string>> = {
     'requestTiming.semanticShort': enTiming.semanticShort,
     'requestTiming.textShort': enTiming.textShort,
     'requestTiming.contentOrigin': enTiming.contentOrigin,
-    'requestTiming.legacyFirst': enTiming.legacyFirst,
-    'requestTiming.legacyTotal': enTiming.legacyTotal,
     'usage.latencyFirstTokenHint': enDashboard.usage.latencyFirstTokenHint,
     'usage.latencyDurationHint': enDashboard.usage.latencyDurationHint,
     'usage.latencyFirstToken': enDashboard.usage.latencyFirstToken,
@@ -58,8 +56,6 @@ const localizedMessages: Record<'en' | 'zh', Record<string, string>> = {
     'requestTiming.semanticShort': zhTiming.semanticShort,
     'requestTiming.textShort': zhTiming.textShort,
     'requestTiming.contentOrigin': zhTiming.contentOrigin,
-    'requestTiming.legacyFirst': zhTiming.legacyFirst,
-    'requestTiming.legacyTotal': zhTiming.legacyTotal,
     'usage.latencyFirstTokenHint': zhDashboard.usage.latencyFirstTokenHint,
     'usage.latencyDurationHint': zhDashboard.usage.latencyDurationHint,
     'usage.latencyFirstToken': zhDashboard.usage.latencyFirstToken,
@@ -431,6 +427,37 @@ describe('admin UsageTable tooltip', () => {
     const rateLabel = wrapper.get('.fixed').findAll('span').find(span => span.text() === 'Rate')!
     expect(rateLabel.element.parentElement?.textContent).toContain(expected)
     wrapper.unmount()
+  })
+
+  it('flips the desktop cost tooltip away from the right viewport edge', async () => {
+    const originalWidth = window.innerWidth
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      // 浮层宽 260，触发图标贴在桌面视口右侧。
+      if (this.classList.contains('fixed')) return { left: 0, top: 0, right: 260, bottom: 200, width: 260, height: 200 } as DOMRect
+      return { left: 988, top: 100, right: 1004, bottom: 116, width: 16, height: 16 } as DOMRect
+    })
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 })
+    const wrapper = mount(UsageTable, {
+      props: { data: [{ ...baseImageRow, billing_mode: 'token', image_count: 0, input_cost: 0.01, input_tokens: 100 }], loading: false, columns: [] },
+      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
+    })
+    try {
+      const triggers = wrapper.findAll('.group.relative')
+      await triggers[triggers.length - 1].trigger('mouseenter')
+      await nextTick()
+      await nextTick()
+      const style = wrapper.get('.fixed').attributes('style') ?? ''
+      const left = Number(style.match(/left:\s*([\d.]+)px/)?.[1])
+      const top = Number(style.match(/top:\s*([\d.]+)px/)?.[1])
+      expect(left).toBe(988 - 8 - 260)
+      expect(left + 260).toBeLessThanOrEqual(1024)
+      // 与图标垂直居中（108 - 100），再夹到视口上边距 8
+      expect(top).toBe(8)
+    } finally {
+      wrapper.unmount()
+      rectSpy.mockRestore()
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+    }
   })
 
   it('shows service tier and billing breakdown in cost tooltip', async () => {

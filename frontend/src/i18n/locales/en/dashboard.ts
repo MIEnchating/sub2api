@@ -626,7 +626,7 @@ export default {
     rateCardHint: 'Per-minute averages over the selected range: RPM = total requests ÷ minutes, TPM = total tokens ÷ minutes; a range that includes now counts only up to now',
     exportRateLimitedWait: 'Query limit reached. Resuming automatically in {seconds}s...',
     latencyFirstTokenShort: 'First token',
-    latencyFirstTokenHint: 'Server TTFT uses sampled server boundaries, including admission and earlier attempts within the recorded scope. This is not client end-to-end time. Records without a measured source retain their legacy timer.',
+    latencyFirstTokenHint: 'Server TTFT uses sampled server boundaries, including admission and earlier attempts within the recorded scope. This is not client end-to-end time.',
     latencyDurationShort: 'Total',
     latencyDurationHint: 'Server total uses sampled server boundaries within the recorded scope, including internal retries. This is not client end-to-end time. Average TPS uses the unchanged legacy duration.',
     latencyTps: 'Avg TPS',

@@ -101,6 +101,9 @@ func admitAccountForForward(ctx context.Context, selected *Account, snapshot *Sc
 	if vetoed || account == nil {
 		return account, vetoed, reason
 	}
+	if !accountAllowedByAPIKeyGroup(ctx, account) {
+		return account, true, "group_membership_changed"
+	}
 	var authority any = repo
 	if snapshot != nil && snapshot.localSnapshotReader != nil {
 		authority = localPerformancePauseReader{reader: snapshot.localSnapshotReader}

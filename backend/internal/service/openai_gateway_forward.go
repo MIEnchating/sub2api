@@ -111,6 +111,9 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			return nil, err
 		}
 	}
+	if !accountAllowedByAPIKeyGroup(ctx, account) {
+		return nil, markOpenAIInitialAdmissionError(denyOpenAITurn("group_membership_changed"))
+	}
 	portable := OpenAIWSAgentRecoveryCanRetry(ctx) && !OpenAIAgentRecoveryNoReplay(ctx) &&
 		codexWSAnchorFromContext(ctx) == nil && openAIWSHandshakePayloadPortable(body)
 	if original, ok := ctx.Value(openAIWSHandshakeClientSourceKey{}).(bool); ok {

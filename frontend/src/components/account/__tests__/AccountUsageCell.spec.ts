@@ -116,7 +116,7 @@ describe('AccountUsageCell', () => {
   it('shows the standard API key usage row for a DeepSeek key', async () => {
     const wrapper = mount(AccountUsageCell, {
       props: {
-        account: makeAccount({ platform: 'deepseek', type: 'apikey', extra: {} }),
+        account: makeAccount({ platform: 'deepseek', type: 'apikey', credentials: { base_url: 'https://relay.example.invalid' }, extra: {} }),
         todayStatsLoading: true
       },
       global: { stubs: cnUsageCellStubs }
@@ -131,6 +131,21 @@ describe('AccountUsageCell', () => {
       '1.2K req', '75.1M', 'A $67.83', 'U $15.63'
     ])
     expect(wrapper.find('[data-test="cn-balance-cell"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('shows small nonzero Antigravity quota usage', async () => {
+    getUsage.mockResolvedValue({
+      antigravity_quota: {
+        'claude-sonnet-4-5': { utilization: 0.021136, reset_time: '2026-10-21T01:00:00Z' }
+      }
+    })
+    const wrapper = mount(AccountUsageCell, {
+      props: { account: makeAccount({ id: 6401 }) },
+      global: { stubs: { AccountQuotaInfo: true } }
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain('0.02%')
     wrapper.unmount()
   })
 

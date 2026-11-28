@@ -1,4 +1,4 @@
-"""Require all eight real config-switch cases; reject setup failures as RED."""
+"""Require all six real config-switch cases and reject setup failures as RED."""
 
 import json
 import sys
@@ -6,7 +6,7 @@ from collections import Counter
 from pathlib import Path
 
 PACKAGE = "github.com/Wei-Shaw/sub2api/internal/service"
-ROOTS = {"TestExcelBPSRequestProxyConfigSwitch" + path for path in ("Forward", "Images", "SIWC", "OAuth")}
+ROOTS = {"TestExcelBPSRequestProxyConfigSwitch" + path for path in ("Forward", "SIWC", "OAuth")}
 LEAVES = {root + "/" + mode for root in ROOTS for mode in ("single_B", "single_empty")}
 NODES = ROOTS | LEAVES
 ESCAPED = "CONFIG_SWITCH_REFRESH_EGRESS_ESCAPED"

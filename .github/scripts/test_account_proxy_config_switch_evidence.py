@@ -29,7 +29,7 @@ def raw(events):
 class ConfigSwitchEvidenceTests(unittest.TestCase):
     def test_complete_red_and_green(self):
         for phase, code in (("RED", 1), ("GREEN", 0)):
-            self.assertEqual(8, GATE.validate(phase, code, raw(evidence(phase)))["leaves"])
+            self.assertEqual(6, GATE.validate(phase, code, raw(evidence(phase)))["leaves"])
 
     def test_each_run_terminal_and_business_marker_required(self):
         for phase, code in (("RED", 1), ("GREEN", 0)):

@@ -16,9 +16,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watchPostEffect } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useResizeObserver, useWindowSize } from '@vueuse/core'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import { getTooltipPosition } from '@/utils/floatingPanel'
 
 const props = defineProps<{ show: boolean; title: string; anchor: DOMRect | null }>()
 defineEmits<{ close: []; mouseenter: []; mouseleave: [] }>()
@@ -30,15 +31,14 @@ function reposition() {
   if (!panel.value || !props.anchor) return
   // Measure the rendered content, including localized labels, not guessed widths.
   const bounds = panel.value.getBoundingClientRect()
-  const anchor = props.anchor
-  const preferred = anchor.right + 8 + bounds.width <= width.value - 8
-    ? anchor.right + 8 : anchor.left - bounds.width - 8
-  const next = {
-    x: Math.max(8, Math.min(preferred, width.value - bounds.width - 8)),
-    y: Math.max(8, Math.min(anchor.top + anchor.height / 2 - bounds.height / 2, height.value - bounds.height - 8)),
-  }
-  if (position.value.x !== next.x || position.value.y !== next.y) position.value = next
+  const viewportWidth = document.documentElement.clientWidth || width.value
+  const { left, top } = getTooltipPosition(props.anchor, bounds, viewportWidth, height.value, 'right')
+  if (position.value.x !== left || position.value.y !== top) position.value = { x: left, y: top }
 }
-watchPostEffect(reposition)
+watch(
+  [panel, () => props.anchor, width, height],
+  reposition,
+  { flush: 'post' }
+)
 useResizeObserver(panel, reposition)
 </script>

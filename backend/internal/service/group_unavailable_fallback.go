@@ -93,6 +93,13 @@ func (s *OpenAIGatewayService) loadFallbackGroup(ctx context.Context, id int64) 
 // strict tier. API-key fallback retains its existing billing switch.
 func selectWithGroupFallback[T any](ctx context.Context, groupID *int64, model string, load fallbackGroupLoader,
 	selectInGroup func(context.Context, *int64) (T, error), mark func(T, int64, bool)) (T, error) {
+	if primary, restricted := primaryOnlyGroupFromContext(ctx); restricted {
+		if groupID != nil && *groupID != primary {
+			var zero T
+			return zero, ErrAPIKeyPrimaryGroupRequired
+		}
+		return selectInGroup(ctx, &primary)
+	}
 	value, err := selectInGroup(ctx, groupID)
 	if err == nil || groupID == nil || *groupID <= 0 || ctx.Err() != nil {
 		return value, err

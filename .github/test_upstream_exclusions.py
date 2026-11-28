@@ -155,6 +155,23 @@ class UpstreamExclusionsTest(unittest.TestCase):
             file.write_text('endpoint(base, "/images/generations")')
             self.assertTrue(exclusions.check_path(root, path, rules))
 
+    def test_excludes_custom_image_test_and_workflow_paths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            rules = {'features': [RULES['fork_image_generation']]}
+            for path, excluded in (
+                ('backend/internal/service/pr885_images_refresh_test.go', True),
+                ('backend/internal/service/pr885_independent_refresh_probe_test.go', False),
+                ('backend/internal/service/openai_excel_bps_image_test.go', False),
+                ('frontend/src/utils/extraImageModels.ts', True),
+                ('.github/workflows/issue765-image-scheduler.yml', True),
+            ):
+                with self.subTest(path=path):
+                    file = root / path
+                    file.parent.mkdir(parents=True, exist_ok=True)
+                    file.touch()
+                    self.assertEqual(bool(exclusions.check_path(root, path, rules)), excluded)
+
     def test_shared_pool_exclusion_covers_migrations_and_embedded_wiring(self):
         for path, content in (
             ('backend/migrations/255_retire_shared_account_pool.sql', ''),
