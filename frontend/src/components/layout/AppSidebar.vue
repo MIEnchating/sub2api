@@ -815,11 +815,11 @@ const flagAffiliate = makeSidebarFlag(FeatureFlags.affiliate)
 const flagRiskControl = makeSidebarFlag(FeatureFlags.riskControl)
 const flagPluginManagement = makeSidebarFlag(FeatureFlags.pluginManagement)
 const flagCodexTicket = makeSidebarFlag(FeatureFlags.codexTicket)
-const flagMCP = makeSidebarFlag(FeatureFlags.mcp)
 const flagSupportTickets = makeSidebarFlag(FeatureFlags.supportTickets)
 // Admins answer tickets from their own menu, so their "my account" list skips it.
 const flagUserSupportTickets = () => flagSupportTickets() && !authStore.isAdmin
 const supportTicketStore = useSupportTicketStore()
+const flagMCP = makeSidebarFlag(FeatureFlags.mcp)
 const flagOpsMonitoring = () => adminSettingsStore.opsMonitoringEnabled
 const flagAdminPayment = () => adminSettingsStore.paymentEnabled
 

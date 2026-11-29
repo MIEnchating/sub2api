@@ -304,6 +304,7 @@ func (s *GatewayService) handleCCBufferedFromAnthropic(
 			break
 		}
 		observer.ObserveAnthropic([]byte(payload))
+		usage.observeAntiDistillationEvent([]byte(payload))
 		streamStatus.observe(&event, payload)
 		if streamStatus.upstreamErrType != "" {
 			break
@@ -408,6 +409,7 @@ func (s *GatewayService) handleCCBufferedFromAnthropic(
 		c.JSON(http.StatusOK, ccResp)
 	}
 
+	usage.antiDistillationCompleted = true
 	result := &ForwardResult{
 		UpstreamResponseServiceTier: observer.ServiceTier(),
 		RequestID:                   requestID,
@@ -600,7 +602,6 @@ func (s *GatewayService) handleCCStreamingFromAnthropic(
 		}
 		toolNameRestorer.forwardEvent(&event, payload, processAnthropicEvent)
 	}
-
 	flushToolNameCarry(c, c.Writer.Size() != writerSizeBeforeStream, toolNameRestorer, processAnthropicEvent)
 	if failure := stream.failure(); failure != nil {
 		return finishAnthropicCompatStreamFailure(c, writerSizeBeforeStream, failure, resultWithUsage(), func() {

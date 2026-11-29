@@ -4,6 +4,7 @@ package admin
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -38,19 +39,20 @@ func TestNormalizeInt64IDList(t *testing.T) {
 }
 
 func TestBuildAccountTodayStatsBatchCacheKey(t *testing.T) {
+	day := time.Date(2026, 11, 29, 0, 0, 0, 0, time.UTC)
 	tests := []struct {
 		name string
 		ids  []int64
 		want string
 	}{
 		{"empty", nil, "accounts_today_stats_empty"},
-		{"single", []int64{42}, "accounts_today_stats:42"},
-		{"multiple", []int64{1, 2, 3}, "accounts_today_stats:1,2,3"},
+		{"single", []int64{42}, "accounts_today_stats:2026-11-29T00:00:00Z:42"},
+		{"multiple", []int64{1, 2, 3}, "accounts_today_stats:2026-11-29T00:00:00Z:1,2,3"},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := buildAccountTodayStatsBatchCacheKey(tc.ids)
+			got := buildAccountTodayStatsBatchCacheKey(day, tc.ids)
 			require.Equal(t, tc.want, got)
 		})
 	}

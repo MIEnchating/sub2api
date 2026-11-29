@@ -26,10 +26,10 @@ const (
 // RateLimitOptions 限流可选配置
 type RateLimitOptions struct {
 	FailureMode RateLimitFailureMode
-	// IPv6PrefixBits 按网段（如 64）合并 IPv6 客户端计数，避免轮换同一分配内的地址绕过限流；0 表示按单个地址计数。
-	IPv6PrefixBits int
 	// Enabled is evaluated for every request. Nil preserves the default limit.
 	Enabled func(*gin.Context) bool
+	// IPv6PrefixBits 按网段（如 64）合并 IPv6 客户端计数，避免轮换同一分配内的地址绕过限流；0 表示按单个地址计数。
+	IPv6PrefixBits int
 }
 
 var rateLimitScript = redis.NewScript(`

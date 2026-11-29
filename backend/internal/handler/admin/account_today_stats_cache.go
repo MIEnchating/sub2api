@@ -6,15 +6,17 @@ import (
 	"time"
 )
 
-var accountTodayStatsBatchCache = newSnapshotCache(30 * time.Second)
+var accountTodayStatsBatchCache = newBoundedSnapshotCache(30*time.Second, 256)
 
-func buildAccountTodayStatsBatchCacheKey(accountIDs []int64) string {
+func buildAccountTodayStatsBatchCacheKey(day time.Time, accountIDs []int64) string {
 	if len(accountIDs) == 0 {
 		return "accounts_today_stats_empty"
 	}
 	var b strings.Builder
 	b.Grow(len(accountIDs) * 6)
 	_, _ = b.WriteString("accounts_today_stats:")
+	_, _ = b.WriteString(day.Format(time.RFC3339))
+	_ = b.WriteByte(':')
 	for i, id := range accountIDs {
 		if i > 0 {
 			_ = b.WriteByte(',')

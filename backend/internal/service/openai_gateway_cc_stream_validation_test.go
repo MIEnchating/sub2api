@@ -100,6 +100,7 @@ func TestCCFallbackStreamRejectsIncompleteOrEmptyResponses(t *testing.T) {
 					require.Nil(t, result.FirstTokenMs, "metadata and errors are not generated output")
 				}
 				require.NotContains(t, rec.Body.String(), "event: response.completed")
+				require.NotContains(t, rec.Body.String(), "event: response.incomplete")
 				require.NotContains(t, rec.Body.String(), "event: message_stop")
 				require.NotContains(t, rec.Body.String(), "data: [DONE]")
 				events, ok := c.Get(OpsUpstreamErrorsKey)
@@ -148,6 +149,9 @@ func TestCCFallbackStreamPreservesCompatibleCompletions(t *testing.T) {
 				terminal := "event: response.completed"
 				if protocol == "messages" {
 					terminal = "event: message_stop"
+				} else if tc.name == "explicit output limit" {
+					terminal = "event: response.incomplete"
+					require.NotContains(t, rec.Body.String(), "event: response.completed")
 				}
 				if tc.name == "explicit output limit" {
 					if protocol == "responses" {
@@ -213,6 +217,7 @@ func TestCCFallbackStreamClientDisconnectRetainsUsageWithoutUpstreamFailure(t *t
 				_, hasUpstreamError := c.Get(OpsUpstreamErrorsKey)
 				require.False(t, hasUpstreamError)
 				require.NotContains(t, rec.Body.String(), "event: response.completed")
+				require.NotContains(t, rec.Body.String(), "event: response.incomplete")
 				require.NotContains(t, rec.Body.String(), "event: message_stop")
 			})
 		}
@@ -250,6 +255,7 @@ func TestCCFallbackStreamUpstreamReadFailureWhileClientActive(t *testing.T) {
 				require.NotNil(t, result.FirstTokenMs)
 				require.Contains(t, rec.Body.String(), "partial answer")
 				require.NotContains(t, rec.Body.String(), "event: response.completed")
+				require.NotContains(t, rec.Body.String(), "event: response.incomplete")
 				require.NotContains(t, rec.Body.String(), "event: message_stop")
 				require.NotContains(t, rec.Body.String(), "data: [DONE]")
 				events, ok := c.Get(OpsUpstreamErrorsKey)

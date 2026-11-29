@@ -1673,9 +1673,25 @@ func (s *ContentModerationService) waitForAsyncWork(ctx context.Context) bool {
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 	for {
+		if ctx.Err() != nil {
+			return false
+		}
+		s.asyncQueueMu.RLock()
+		queue, wake, lazy := s.asyncQueue, s.asyncWake, s.asyncQueueLazy
+		ready := len(queue) > 0
+		s.asyncQueueMu.RUnlock()
+		if ready {
+			return true
+		}
+		if queue == nil && !lazy {
+			return false
+		}
+		// Lazy construction and replacement wake the idle gate. Existing
+		// queues retain bounded polling without fetching settings while idle.
 		select {
 		case <-ctx.Done():
 			return false
+		case <-wake:
 		case <-ticker.C:
 			if len(s.asyncQueueOf()) > 0 {
 				return true

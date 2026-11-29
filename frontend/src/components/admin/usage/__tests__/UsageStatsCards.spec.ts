@@ -81,7 +81,8 @@ describe('UsageStatsCards', () => {
     expect(text).toContain('Cache Read')
     expect(text).toContain('22')
     expect(text).toContain('Cache hit rate: 16.4%')
-    expect(text).toContain('16.42%')
+    const tooltip = wrapper.get('[role="tooltip"]')
+    expect(tooltip.text().match(/16\.42%/g)).toHaveLength(1)
   })
 
   it('keeps the cache tooltip out of the layout while it is hidden', () => {

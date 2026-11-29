@@ -145,7 +145,7 @@ func solToolsTestAccounts(supported ...bool) []service.Account {
 		accounts = append(accounts, service.Account{
 			ID: int64(i + 1), Name: fmt.Sprintf("responses-account-%d", i+1),
 			Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey,
-			Status: service.StatusActive, Schedulable: true, Priority: i,
+			Status: service.StatusActive, Schedulable: true, Priority: i, GroupIDs: []int64{3132},
 			Credentials: map[string]any{
 				"api_key": "test-key", "base_url": "https://upstream.example",
 				"model_mapping": map[string]any{"public-alias": "gpt-6.1-sol"},

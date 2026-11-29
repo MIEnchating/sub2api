@@ -51,9 +51,7 @@
             </span>
             <span class="mt-1 flex items-center justify-between gap-3 text-gray-300">
               <span>{{ t('usage.cacheReadTokensLabel') }}</span>
-              <span class="tabular-nums">
-                {{ formatTokens(stats?.total_cache_read_tokens || 0) }}
-              </span>
+              <span class="tabular-nums">{{ formatTokens(stats?.total_cache_read_tokens || 0) }}</span>
             </span>
             <span class="mt-1 flex items-center justify-between gap-3 text-gray-300">
               <span>{{ t('usage.cacheHitRate') }}</span>

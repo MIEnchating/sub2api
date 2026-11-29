@@ -39,7 +39,7 @@ func TestMCPOAuthUpgradeFromCustom328PreservesAccountAndKey(t *testing.T) {
 	require.NoError(t, err)
 	prior := fstest.MapFS{}
 	for _, file := range files {
-		if file == "249_mcp_oauth.sql" || file == "329_retire_custom_routing_identity_and_rate_limit.sql" {
+		if file >= "329_" || file == "249_mcp_oauth.sql" {
 			continue
 		}
 		data, readErr := fs.ReadFile(migrations.FS, file)
@@ -62,7 +62,12 @@ func TestMCPOAuthUpgradeFromCustom328PreservesAccountAndKey(t *testing.T) {
 	require.NoError(t, db.QueryRowContext(ctx, accountState, accountID).Scan(&before))
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT extra::text FROM accounts WHERE id=$1", accountID).Scan(&extraBefore))
 	require.NoError(t, ApplyMigrations(ctx, db))
-	require.NoError(t, db.QueryRowContext(ctx, accountState, accountID).Scan(&after))
+	// Compare all pre-upgrade fields while allowing later migrations to add columns.
+	const upgradedAccountState = `
+		SELECT jsonb_object_agg(field.key, field.value)::text
+		FROM accounts a CROSS JOIN LATERAL jsonb_each(to_jsonb(a)) AS field
+		WHERE a.id=$1 AND $2::jsonb ? field.key`
+	require.NoError(t, db.QueryRowContext(ctx, upgradedAccountState, accountID, before).Scan(&after))
 	require.JSONEq(t, before, after)
 	var currentExtra, currentKey string
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT extra::text FROM accounts WHERE id=$1", accountID).Scan(&currentExtra))

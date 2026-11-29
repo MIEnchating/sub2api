@@ -67,13 +67,14 @@ func TestIssue817ManualWorkerInterleaving(t *testing.T) {
 	t.Cleanup(runner.Stop)
 	signalAt := time.Now().Add(-time.Second).Truncate(time.Millisecond)
 	require.NoError(t, queue.Enqueue(ctx, f.account, signalAt))
-	runner.StartQuotaTriggerWorkerForTesting()
-	select {
-	case claimed := <-plans.attempts:
-		require.False(t, claimed, "5xx worker must not consume a pending manual request with substituted configuration")
-	case <-time.After(5 * time.Second):
-		t.Fatal("existing trigger worker did not reach the real repository claim")
-	}
+	pending, err := queue.Pending(ctx, signalAt.Add(-time.Minute))
+	require.NoError(t, err)
+	require.Len(t, pending, 1)
+	// Wait for the entire 5xx attempt, including release of the in-process
+	// plan lock. Observing the SQL claim alone can race with that release.
+	require.ErrorContains(t, runner.RunQualityTriggerForTesting(ctx, pending[0]), "could not be claimed")
+	require.Len(t, plans.attempts, 1, "5xx worker must reach the real repository claim")
+	require.False(t, <-plans.attempts, "5xx worker must not consume a pending manual request with substituted configuration")
 	require.Zero(t, calls.Load())
 	current, err := f.plans.GetByID(ctx, plan.ID)
 	require.NoError(t, err)
@@ -81,13 +82,14 @@ func TestIssue817ManualWorkerInterleaving(t *testing.T) {
 	require.Equal(t, manual.ManualQualityRunID, current.ManualQualityRunID)
 	require.Equal(t, manual.NextRunAt, current.NextRunAt)
 	require.Nil(t, current.LastRunAt)
-	pending, err := queue.Pending(ctx, signalAt.Add(-time.Minute))
+	pending, err = queue.Pending(ctx, signalAt.Add(-time.Minute))
 	require.NoError(t, err)
 	require.Len(t, pending, 1)
 
 	// The actual scheduled path consumes the manual lease and saves the original
 	// configuration. Only that completed round may let the worker ACK the 5xx.
 	require.True(t, runner.RunQuotaScheduledPlanForTesting(ctx, current))
+	runner.StartQuotaTriggerWorkerForTesting()
 	require.Eventually(t, func() bool {
 		pending, err := queue.Pending(ctx, signalAt.Add(-time.Minute))
 		return err == nil && len(pending) == 0

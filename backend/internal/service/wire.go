@@ -112,10 +112,10 @@ func ProvideAuthService(
 	)
 	svc.SetTencentCaptchaService(tencentCaptchaService)
 	svc.SetAliyunCaptchaService(aliyunCaptchaService)
+	svc.lottery = lottery
 	if mcpOAuthService != nil {
 		svc.SetMCPGrantRevoker(mcpOAuthService)
 	}
-	svc.lottery = lottery
 	return svc
 }
 
@@ -1080,10 +1080,10 @@ var ProviderSet = wire.NewSet(
 	ProvideAuthService,
 	NewPasskeyService,
 	NewUserService,
-	NewMCPOAuthService,
 	ProvideAPIKeyServiceWithGroupProtection,
 	NewGroupAntiDistillationService,
 	NewSecurityPenaltyService,
+	NewMCPOAuthService,
 	ProvideAPIKeyAuthCacheInvalidator,
 	ProvideAuthCacheInvalidationWorker,
 	NewGroupService,
@@ -1157,7 +1157,7 @@ var ProviderSet = wire.NewSet(
 	ProvideAccountOpsService,
 	NewOpenAIReloginService,
 	ProvideAccountTokenGuardV2Service,
-	NewEmailService,
+	ProvideEmailService,
 	NewNotificationEmailService,
 	ProvideEmailQueueService,
 	NewTurnstileService,

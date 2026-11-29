@@ -77,7 +77,7 @@
                 <span class="mr-0.5">↳</span>{{ row.upstream_model }}
               </div>
             </div>
-            <div v-else-if="row.response_model && row.response_model !== row.model" class="space-y-0.5">
+            <div v-else-if="row.response_model && row.response_model !== row.model && row.response_model !== userVisibleResponseModel(row)" class="space-y-0.5">
               <div class="break-all font-medium text-gray-900 dark:text-white">
                 {{ row.model }}
               </div>
@@ -87,7 +87,7 @@
             </div>
             <span v-else class="font-medium text-gray-900 dark:text-white">{{ row.model }}</span>
             <div
-              v-if="userVisibleResponseModel(row) && userVisibleResponseModel(row) !== row.response_model"
+              v-if="userVisibleResponseModel(row)"
               class="break-all text-gray-500 dark:text-gray-400"
               data-testid="user-upstream-response-model"
             >
@@ -369,7 +369,7 @@
   <!-- Token Tooltip Portal -->
   <UsageDetailPopover :show="tokenTooltipVisible" :anchor="tooltipAnchor" :title="t('usage.tokenDetails')"
     @close="closeDetailsTooltip" @mouseenter="cancelHide" @mouseleave="scheduleHide()">
-      <div ref="tokenTooltipElement" data-testid="token-details-tooltip" class="max-w-full whitespace-normal rounded-lg border border-gray-700 bg-gray-900 px-3 py-2.5 text-xs text-white shadow-xl dark:border-gray-600 dark:bg-gray-800">
+      <div ref="tokenTooltipElement" data-testid="token-details-tooltip" class="max-w-full whitespace-normal [overflow-wrap:anywhere] rounded-lg border border-gray-700 bg-gray-900 px-3 py-2.5 text-xs text-white shadow-xl dark:border-gray-600 dark:bg-gray-800">
         <div class="space-y-1.5">
           <div>
             <div class="text-xs font-semibold text-gray-300 mb-1">{{ t('usage.tokenDetails') }}</div>
@@ -461,7 +461,7 @@
   <!-- Cost Tooltip Portal -->
   <UsageDetailPopover :show="tooltipVisible" :anchor="tooltipAnchor" :title="t('usage.costDetails')"
     @close="closeDetailsTooltip" @mouseenter="cancelHide" @mouseleave="scheduleHide()">
-      <div ref="costTooltipElement" data-testid="cost-details-tooltip" class="max-w-full whitespace-normal rounded-lg border border-gray-700 bg-gray-900 px-3 py-2.5 text-xs text-white shadow-xl dark:border-gray-600 dark:bg-gray-800">
+      <div ref="costTooltipElement" data-testid="cost-details-tooltip" class="max-w-full whitespace-normal [overflow-wrap:anywhere] rounded-lg border border-gray-700 bg-gray-900 px-3 py-2.5 text-xs text-white shadow-xl dark:border-gray-600 dark:bg-gray-800">
         <div class="space-y-1.5">
           <!-- Cost Breakdown -->
           <div class="mb-2 border-b border-gray-700 pb-1.5">
@@ -951,7 +951,10 @@ const toggleDetailsTooltip = (event: MouseEvent, row: AdminUsageLog, kind: Detai
   showDetailsTooltip(event, row, kind, true)
 }
 
-const currentTooltipElement = () => tooltipVisible.value ? costTooltipElement.value : tokenTooltipElement.value
+const currentTooltipElement = () => {
+  const content = tooltipVisible.value ? costTooltipElement.value : tokenTooltipElement.value
+  return isMobile.value ? content?.closest('.modal-content') : content
+}
 
 const onDocumentClick = (event: MouseEvent) => {
   const target = event.target

@@ -307,8 +307,6 @@ export interface PublicSettings {
   service_quota_enabled: boolean
   affiliate_enabled: boolean
   allow_user_view_error_requests?: boolean
-  /** True when the deployment configures MCP_PUBLIC_URL; MCP is disabled otherwise. */
-  mcp_enabled?: boolean
   /** Usage 表中长上下文计费 x2 徽标的展示开关（后端默认开启，缺失时按开启处理） */
   usage_show_long_context_badge?: boolean
   /** 使用记录单条缓存率。缺失时按开启处理。 */
@@ -317,6 +315,8 @@ export interface PublicSettings {
   usage_show_cache_rate_to_users?: boolean
   /** 是否向终端用户展示上游响应里声明的实际模型。缺失时按关闭处理。 */
   usage_show_upstream_response_model_to_users?: boolean
+  /** True when the deployment configures MCP_PUBLIC_URL; MCP is disabled otherwise. */
+  mcp_enabled?: boolean
 }
 
 export interface AuthResponse {
@@ -1721,6 +1721,9 @@ export interface AccountSchedulerGroupScore {
 
 // Account Usage types
 export interface WindowStats {
+  updated_at?: string
+  lifetime_status?: 'loading' | 'ready' | 'stale' | 'unavailable'
+  lifetime_updated_at?: string
   requests: number
   tokens: number
   cost: number // Account cost (account multiplier)

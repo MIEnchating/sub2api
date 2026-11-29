@@ -3,124 +3,124 @@ package handler
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 )
 
-var codexSelectedPageName = regexp.MustCompile(`^codex_apps_selected_page_part_([1-9][0-9]*)_of_([1-9][0-9]*)$`)
+// Codex Desktop injects Companion Page context as agent function_call_output
+// items without a corresponding model call. Preserve their text as user context
+// before ordinary tool-output validation, including when replaying tool history.
+// Unrecognized outputs and items carrying a call identity remain untouched.
+// Keep the established handler entry point for pinned recovery callers.
+func normalizeCodexPageContext(body []byte) ([]byte, bool) {
+	return normalizeCodexUntrustedContext(body)
+}
 
-// Codex injects external context as standalone outputs, without a model tool call.
-// Use the legacy user-message representation for HTTP Responses interoperability.
 func normalizeCodexUntrustedContext(body []byte) ([]byte, bool) {
-	if !mayContainCodexCallOutputCandidate(body,
-		"codex_apps_open_page", "codex_apps_selected_page_part_",
-		"browser_info", "terminal_info", "goal_objective", "untrusted_context", "untrusted_content", "ide_context", "proposed_plan",
-	) || !hasUniqueJSONMembers(body) {
+	if !mayContainCodexCallOutputCandidate(body, "codex_apps_open_page", "codex_apps_selected_page_part_", "browser_info", "terminal_info", "goal_objective", "untrusted_context", "ide_context", "untrusted_content", "proposed_plan") {
 		return body, false
 	}
-	var request map[string]json.RawMessage
-	if json.Unmarshal(body, &request) != nil {
+	input := gjson.GetBytes(body, "input")
+	if !input.IsArray() {
 		return body, false
 	}
-	var input []json.RawMessage
-	if json.Unmarshal(request["input"], &input) != nil {
+	hasContext := false
+	input.ForEach(func(_, item gjson.Result) bool {
+		hasContext = isCodexContext(item)
+		return !hasContext
+	})
+	if !hasContext || !hasUniqueJSONMembers(body) {
 		return body, false
 	}
+	var items []json.RawMessage
 	changed := false
-	for i, raw := range input {
-		var item map[string]json.RawMessage
-		if json.Unmarshal(raw, &item) != nil {
-			continue
+	input.ForEach(func(_, item gjson.Result) bool {
+		if !isCodexContext(item) {
+			items = append(items, json.RawMessage(item.Raw))
+			return true
 		}
-		readString := func(key string) string {
-			var value string
-			_ = json.Unmarshal(item[key], &value)
-			return value
+		name, output := item.Get("name").String(), item.Get("output").String()
+		text := "<external_" + name + ">\n" + output + "\n</external_" + name + ">"
+		if codexStandaloneContextName(name) {
+			text = "<external_" + name + ">" + output + "</external_" + name + ">"
 		}
-		if readString("type") != "function_call_output" || readString("namespace") != "agent" {
-			continue
-		}
-		if !isCodexStandaloneContextOutput(item) {
-			continue
-		}
-		name := readString("name")
-		var output *string
-		if json.Unmarshal(item["output"], &output) != nil || output == nil || !validCodexUntrustedContext(name, *output) {
-			continue
-		}
-		text := "<external_" + name + ">" + *output + "</external_" + name + ">"
-		if validCodexPageContext(name, *output) {
-			text = "<external_" + name + ">\n" + *output + "\n</external_" + name + ">"
-		}
-		message := map[string]any{
+		message, err := json.Marshal(map[string]any{
 			"type": "message",
 			"role": "user",
-			"content": []map[string]string{{
+			"content": []any{map[string]any{
 				"type": "input_text",
 				"text": text,
 			}},
-		}
-		encoded, err := json.Marshal(message)
+		})
 		if err != nil {
-			return body, false
+			items = append(items, json.RawMessage(item.Raw))
+			return true
 		}
-		input[i] = encoded
+		items = append(items, message)
 		changed = true
-	}
+		return true
+	})
 	if !changed {
 		return body, false
 	}
-	encodedInput, err := json.Marshal(input)
+	// Raw input items and the untouched request fields keep their exact numbers.
+	normalized, err := sjson.SetBytes(body, "input", items)
 	if err != nil {
 		return body, false
 	}
-	request["input"] = encodedInput
-	encoded, err := json.Marshal(request)
-	if err != nil {
-		return body, false
-	}
-	return encoded, true
+	return normalized, true
 }
 
-func validCodexUntrustedContext(name, output string) bool {
-	switch name {
-	case "browser_info", "terminal_info", "goal_objective", "untrusted_context", "ide_context":
-		return strings.TrimSpace(output) != ""
-	case "untrusted_content":
-		// Codex's fallback for an unnamed context source can carry any text, including an empty value.
-		return true
-	case "proposed_plan":
-		// Codex splits an approved plan by byte length, so a chunk can be all whitespace.
-		return output != ""
-	default:
-		return validCodexPageContext(name, output)
+func isCodexContext(item gjson.Result) bool {
+	if item.Get("type").String() != "function_call_output" || item.Get("namespace").String() != "agent" {
+		return false
 	}
-}
-
-func validCodexPageContext(name, output string) bool {
+	for _, field := range []string{"call_id", "tool_call_id", "tool_use_id"} {
+		id := item.Get(field)
+		if id.Exists() && (id.Type != gjson.String || strings.TrimSpace(id.String()) != "") {
+			return false
+		}
+	}
+	output := item.Get("output")
+	if output.Type != gjson.String {
+		return false
+	}
+	name := item.Get("name").String()
+	if codexStandaloneContextName(name) {
+		if name == "untrusted_content" {
+			return true
+		}
+		if name == "proposed_plan" {
+			return output.String() != ""
+		}
+		return strings.TrimSpace(output.String()) != ""
+	}
 	if name == "codex_apps_open_page" {
-		return validCodexPageSnapshot(output)
+		return validCodexPageSnapshot(output.String())
 	}
-	parts := codexSelectedPageName.FindStringSubmatch(name)
-	if len(parts) != 3 {
+	const prefix = "codex_apps_selected_page_part_"
+	if !strings.HasPrefix(name, prefix) {
 		return false
 	}
-	part, err := strconv.Atoi(parts[1])
-	if err != nil {
+	part, total, ok := strings.Cut(strings.TrimPrefix(name, prefix), "_of_")
+	if !ok {
 		return false
 	}
-	total, err := strconv.Atoi(parts[2])
-	if err != nil || part > total {
+	partNumber, partErr := strconv.Atoi(part)
+	totalNumber, totalErr := strconv.Atoi(total)
+	if partErr != nil || totalErr != nil || partNumber < 1 || partNumber > totalNumber ||
+		strconv.Itoa(partNumber) != part || strconv.Itoa(totalNumber) != total {
 		return false
 	}
-	header, snapshot, ok := strings.Cut(output, "\n")
-	if !ok || strings.TrimSuffix(header, "\r") != fmt.Sprintf("Companion Page snapshot part %d of %d:", part, total) || strings.TrimSpace(snapshot) == "" {
-		return false
-	}
-	// A multi-part snapshot may split inside a JSON string; preserve each chunk verbatim.
-	return total > 1 || validCodexPageSnapshot(snapshot)
+	// Snapshot parts may split a JSON document, so validate the matching envelope
+	// rather than requiring each part to be independently valid JSON.
+	header, snapshot, hasNewline := strings.Cut(output.String(), "\n")
+	wantHeader := "Companion Page snapshot part " + part + " of " + total + ":"
+	return hasNewline && strings.TrimSuffix(header, "\r") == wantHeader && strings.TrimSpace(snapshot) != "" &&
+		(totalNumber > 1 || validCodexPageSnapshot(snapshot))
 }
 
 func validCodexPageSnapshot(text string) bool {
@@ -142,15 +142,10 @@ func validCodexPageSnapshot(text string) bool {
 	return json.Unmarshal(id, &value) == nil && strings.TrimSpace(value) != ""
 }
 
-// Keep outputs with real call identities on the tool-output validation path.
-func isCodexStandaloneContextOutput(item map[string]json.RawMessage) bool {
-	for _, field := range []string{"call_id", "tool_call_id"} {
-		if raw, exists := item[field]; exists {
-			var value *string
-			if json.Unmarshal(raw, &value) != nil || value == nil || strings.TrimSpace(*value) != "" {
-				return false
-			}
-		}
+func codexStandaloneContextName(name string) bool {
+	switch name {
+	case "browser_info", "terminal_info", "goal_objective", "untrusted_context", "ide_context", "untrusted_content", "proposed_plan":
+		return true
 	}
-	return true
+	return false
 }

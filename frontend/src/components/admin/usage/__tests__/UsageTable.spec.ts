@@ -14,8 +14,7 @@ vi.mock('@/utils/ipGeoLookup', () => ipGeoMocks)
 vi.mock('@/stores/app', () => ({ useAppStore: () => appStoreMocks }))
 
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
+import { mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 
 import en from '@/i18n/locales/en/admin/resources'
@@ -825,6 +824,18 @@ describe('admin UsageTable tooltip', () => {
 		expect(wrapper.find('[data-testid="user-upstream-response-model"]').exists()).toBe(false)
 	})
 
+  it('renders the actual response model once when channel and global visibility are both enabled', () => {
+    appStoreMocks.cachedPublicSettings = { usage_show_upstream_response_model_to_users: true }
+    const wrapper = mount(UsageTable, {
+      props: { data: [{ request_id: 'dual-visibility', model: 'requested', response_model: 'actual-model', upstream_response_model: 'actual-model' }], loading: false, columns: [], cacheRateAudience: 'user' },
+      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
+    })
+    try {
+      expect(wrapper.text().match(/actual-model/g)).toHaveLength(1)
+      expect(wrapper.get('[data-testid="user-upstream-response-model"]').text()).toContain('actual-model')
+    } finally { wrapper.unmount(); appStoreMocks.cachedPublicSettings = undefined }
+  })
+
 	it('shows the upstream response model to users only when the admin setting is on', () => {
 		const row = {
 			request_id: 'req-user-response-model',
@@ -1271,12 +1282,12 @@ describe.each([
     return panel!
   }
 
-  it.each([320, 375, 390])('opens an accessible details dialog in a %ipx viewport', async (viewportWidth) => {
-    const trigger = mountWithTrigger(viewportWidth)
+  it.each([320, 375, 390])('opens accessible details from the bottom of a %ipx viewport', async (viewportWidth) => {
+    const trigger = mountWithTrigger(viewportWidth, 728)
     await trigger.trigger('click')
     const dialog = getPanel().closest('[role="dialog"]')!
     expect(dialog.getAttribute('aria-modal')).toBe('true')
-    expect(dialog.querySelector('.modal-body')?.contains(getPanel())).toBe(true)
+    expect(dialog.querySelector('.modal-body.overscroll-contain')?.contains(getPanel())).toBe(true)
     const close = dialog.querySelector<HTMLButtonElement>('button[aria-label="Close modal"]')!
     expect(close).toBeTruthy()
     close.click()
@@ -1294,7 +1305,7 @@ describe.each([
 
     const panel = getPanel()
     panel.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    panel.dispatchEvent(new Event('scroll'))
+    panel.closest('.modal-body')!.dispatchEvent(new Event('scroll'))
     await nextTick()
     expect(getPanel()).toBeTruthy()
 

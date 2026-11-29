@@ -1248,21 +1248,27 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		return []string{block}, string(newData), usagePatch, nil
 	}
 
-	flushCarry := func() {
-		if status.clientDisconnected || !c.Writer.Written() || toolNameRestorer == nil {
-			return
-		}
-		for _, rest := range toolNameRestorer.flush() {
-			block := "event: content_block_delta\ndata: " + string(rest) + "\n\n"
-			_, _ = io.WriteString(w, reverseToolNamesIfPresentString(c, block))
-		}
-		flusher.Flush()
-	}
-
 	clientGone := func(cause error) (*streamingResult, error) {
 		logger.LegacyPrintf("service.gateway", "Client disconnected; stopping upstream stream: account=%d observed_input=%d observed_output=%d", account.ID, usage.InputTokens, usage.OutputTokens)
 		result := &streamingResult{usage: usage, firstTokenMs: firstTokenMs, clientDisconnect: true}
 		return result, fmt.Errorf("stream usage incomplete: client disconnected: %w", cause)
+	}
+	flushToolCarry := func() error {
+		if toolNameRestorer == nil || !c.Writer.Written() || status.clientDisconnected || c.Request.Context().Err() != nil || ctx.Err() != nil {
+			return nil
+		}
+		for _, data := range toolNameRestorer.flush() {
+			block := "event: content_block_delta\ndata: " + string(data) + "\n\n"
+			if _, err := io.WriteString(w, reverseToolNamesIfPresentString(c, block)); err != nil {
+				status.clientDisconnected = true
+				return err
+			}
+		}
+		if err := FlushGatewayResponse(w); err != nil {
+			status.clientDisconnected = true
+			return err
+		}
+		return nil
 	}
 	consumePending := func() error {
 		if len(pendingEventLines) == 0 {
@@ -1273,6 +1279,9 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		pendingEventLines = pendingEventLines[:0]
 		pendingBytes = 0
 		if err != nil {
+			if flushErr := flushToolCarry(); flushErr != nil {
+				return flushErr
+			}
 			var sseErr *sseStreamErrorEventError
 			isSSEError := errors.As(err, &sseErr)
 			safetyRejection := isSSEError && isAnthropicCompatSafetyRejection([]byte(sseErr.RawData))
@@ -1284,7 +1293,6 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 					kind, message = failure.errType, failure.message
 				}
 				MarkOpsStreamError(c, kind, message, http.StatusBadGateway)
-				flushCarry()
 				MarkResponseCommitted(c)
 				sendErrorEvent(kind, message)
 			}
@@ -1303,20 +1311,8 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 			}
 		}
 		kind := gjson.Get(data, "type").String()
-		if toolNameRestorer != nil && (kind == "content_block_delta" || kind == "content_block_stop") {
-			var restored [2][]byte
-			payload := streamEventBytes(data)
-			count := toolNameRestorer.restoreInto(payload, &restored)
-			if count != 1 || !bytes.Equal(restored[0], payload) {
-				outputBlocks = outputBlocks[:0]
-				for _, part := range restored[:count] {
-					eventName := gjson.GetBytes(part, "type").String()
-					outputBlocks = append(outputBlocks, "event: "+eventName+"\ndata: "+string(part)+"\n\n")
-				}
-			}
-		}
 		hold := kind == "message_stop" || (kind == "message_delta" && gjson.Get(data, "delta.stop_reason").String() != "")
-		for _, block := range outputBlocks {
+		for _, block := range restoreToolNameSSEBlocks(toolNameRestorer, outputBlocks) {
 			if hold {
 				if len(block) > 2*maxLineSize-terminalFrames.Len() {
 					return errAnthropicSSEFrameTooLarge
@@ -1372,8 +1368,10 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 					}
 					return &streamingResult{usage: usage, firstTokenMs: firstTokenMs}, err
 				}
+				if err := flushToolCarry(); err != nil {
+					return clientGone(err)
+				}
 				status.readErr = io.EOF
-				flushCarry()
 				if failure := status.failure(); failure != nil {
 					// An empty stream leaves no client message or measured usage to preserve.
 					if failure.errType == "stream_incomplete" && !c.Writer.Written() && !sawUpstreamLine && !usage.hasObservedTokens() {
@@ -1410,7 +1408,9 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 				// 客户端未断开，正常的错误处理
 				if errors.Is(ev.err, bufio.ErrTooLong) {
 					logger.LegacyPrintf("service.gateway", "SSE line too long: account=%d max_size=%d error=%v", account.ID, maxLineSize, ev.err)
-					flushCarry()
+					if err := flushToolCarry(); err != nil {
+						return clientGone(err)
+					}
 					sendErrorEvent("response_too_large", fmt.Sprintf("upstream SSE line exceeded %d bytes", maxLineSize))
 					return &streamingResult{usage: usage, firstTokenMs: firstTokenMs}, ev.err
 				}
@@ -1441,7 +1441,9 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 					}
 					return nil, failoverErr
 				}
-				flushCarry()
+				if err := flushToolCarry(); err != nil {
+					return clientGone(err)
+				}
 				sendErrorEvent("stream_read_error", disconnectMsg)
 				return &streamingResult{usage: usage, firstTokenMs: firstTokenMs}, fmt.Errorf("stream read error: %w", ev.err)
 			}
@@ -1473,7 +1475,9 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 			if s.rateLimitService != nil {
 				s.rateLimitService.HandleStreamTimeout(ctx, account, originalModel)
 			}
-			flushCarry()
+			if err := flushToolCarry(); err != nil {
+				return clientGone(err)
+			}
 			sendErrorEvent("stream_timeout", fmt.Sprintf("upstream stream idle for %s", streamInterval))
 			return &streamingResult{usage: usage, firstTokenMs: firstTokenMs}, fmt.Errorf("stream data interval timeout")
 
@@ -1806,6 +1810,9 @@ func (s *GatewayService) handleNonStreamingResponse(ctx context.Context, resp *h
 		return nil, fmt.Errorf("parse response: %w", err)
 	}
 
+	response.Usage.observeAntiDistillationUsage(gjson.GetBytes(body, "usage"))
+	response.Usage.antiDistillationCompleted = gjson.GetBytes(body, "type").String() == "message" && gjson.GetBytes(body, "stop_reason").String() != "" && gjson.GetBytes(body, "stop_reason").String() != "refusal"
+	response.Usage.antiDistillationInvalid = response.Usage.antiDistillationInvalid || groupProtectionContentHasMedia(gjson.GetBytes(body, "content"))
 	mergeRawAnthropicCacheCreationUsage(gjson.GetBytes(body, "usage"), &response.Usage)
 	normalizeAnthropicCompatiblePromptUsage(gjson.GetBytes(body, "usage"), &response.Usage)
 

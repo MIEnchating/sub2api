@@ -152,17 +152,6 @@ func CORS(cfg config.CORSConfig) gin.HandlerFunc {
 	}
 }
 
-func publicMCPOAuthMethod(path string) string {
-	switch path {
-	case "/.well-known/oauth-protected-resource/api/v1/mcp", "/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server":
-		return http.MethodGet
-	case "/api/v1/mcp/oauth/register", "/api/v1/mcp/oauth/token", "/api/v1/mcp/oauth/revoke":
-		return http.MethodPost
-	default:
-		return ""
-	}
-}
-
 func isPublicPelicanShowcasePath(path string) bool {
 	const root = "/api/v1/public/pelican-showcase"
 	if path == root {
@@ -174,6 +163,17 @@ func isPublicPelicanShowcasePath(path string) bool {
 	}
 	value, err := strconv.ParseInt(id, 10, 64)
 	return err == nil && value > 0
+}
+
+func publicMCPOAuthMethod(path string) string {
+	switch path {
+	case "/.well-known/oauth-protected-resource/api/v1/mcp", "/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server":
+		return http.MethodGet
+	case "/api/v1/mcp/oauth/register", "/api/v1/mcp/oauth/token", "/api/v1/mcp/oauth/revoke":
+		return http.MethodPost
+	default:
+		return ""
+	}
 }
 
 func normalizeOrigins(values []string) []string {

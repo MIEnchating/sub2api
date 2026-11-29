@@ -480,6 +480,7 @@ func TestInjectAntigravityGeminiSystemIdentity(t *testing.T) {
 		})
 	}
 }
+
 func TestAntigravityCompatOAuthUsesNativeTokenAndRoute(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 

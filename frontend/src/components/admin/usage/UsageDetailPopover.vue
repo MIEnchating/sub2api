@@ -1,5 +1,5 @@
 <template>
-  <BaseDialog v-if="isMobile" :show="show" :title="title" width="narrow" close-on-click-outside @close="$emit('close')">
+  <BaseDialog v-if="isMobile" :show="show" :title="title" width="narrow" body-class="overscroll-contain" close-on-click-outside @close="$emit('close')">
     <slot />
   </BaseDialog>
   <Teleport v-else to="body">
@@ -7,7 +7,7 @@
       v-if="show"
       ref="panel"
       role="tooltip"
-      class="fixed z-[9999] max-w-[calc(100vw-1rem)] max-h-[calc(100dvh-1rem)] overflow-auto"
+      class="fixed z-[9999] max-w-[min(320px,calc(100vw-1rem))] max-h-[calc(100dvh-1rem)] overflow-auto overscroll-contain"
       :style="{ left: position.x + 'px', top: position.y + 'px' }"
       @mouseenter="$emit('mouseenter')"
       @mouseleave="$emit('mouseleave')"

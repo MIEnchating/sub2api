@@ -1,5 +1,6 @@
 export default {
     accounts: {
+      statsRead: {"failed": "用量加载失败，请重试", "missing": "部分账号用量未返回，请重试", "retry": "重试", "updated": "更新于 {time}", "stale": "显示上次数据，尚未更新", "lifetimePending": "累计用量更新中", "lifetimeStale": "累计用量已过期", "lifetimeUnknown": "累计用量暂不可用"},
       testRequestStarted: '测试请求已开始，等待上游响应',
       excelAuthErrors: {
         "OPENAI_EXCEL_AUTH_PENDING": "Excel 授权正在进行中，完成后可重新加载模型。",
