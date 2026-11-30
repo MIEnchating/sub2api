@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,7 +17,10 @@ import (
 
 var claudeResetGrantIDPattern = regexp.MustCompile(`^[a-z0-9_-]{1,40}$`)
 
-const claudeResetUsageURL = "https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1"
+const (
+	claudeResetAPIHost  = "api.anthropic.com"
+	claudeResetUsageURL = "https://" + claudeResetAPIHost + "/api/oauth/usage?cedar_ember=1&skip_spend=1"
+)
 
 // ClaudeResetCredit is deliberately free of upstream grant and organization IDs.
 type ClaudeResetCredit struct {
@@ -85,6 +89,10 @@ type ClaudeResetCreditService struct {
 func NewClaudeResetCreditService(accounts AccountRepository, tokens *ClaudeTokenProvider, proxies ProxyRepository, settings *SettingService) *ClaudeResetCreditService {
 	s := &ClaudeResetCreditService{accounts: accounts, tokens: tokens, proxies: proxies, settings: settings, now: time.Now}
 	s.do = func(req *http.Request, proxy string) (*http.Response, error) {
+		if req.URL == nil || req.URL.Scheme != "https" || req.URL.Host != claudeResetAPIHost ||
+			req.URL.User != nil || req.URL.Opaque != "" || (req.Host != "" && req.Host != claudeResetAPIHost) {
+			return nil, errors.New("invalid Claude reset request destination")
+		}
 		client, err := httpclient.GetClient(httpclient.Options{ProxyURL: proxy, Timeout: 25 * time.Second, ValidateResolvedIP: true})
 		if err != nil {
 			return nil, err
@@ -92,7 +100,7 @@ func NewClaudeResetCreditService(accounts AccountRepository, tokens *ClaudeToken
 		// Never forward OAuth credentials across redirects, even to another public host.
 		isolated := *client
 		isolated.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-		return isolated.Do(req)
+		return isolated.Do(req) //nolint:gosec // G704: the HTTPS origin and Host header are pinned above, and redirects are disabled.
 	}
 	return s
 }

@@ -21,8 +21,8 @@ import (
 const (
 	claudeResetOperationScope = "claude_reset_redeem"
 	claudeResetFenceScope     = "claude_reset_org_fence"
-	claudeResetProfileURL     = "https://api.anthropic.com/api/oauth/profile"
-	claudeResetRedeemURLFmt   = "https://api.anthropic.com/api/organizations/%s/reset_rate_limits"
+	claudeResetProfileURL     = "https://" + claudeResetAPIHost + "/api/oauth/profile"
+	claudeResetRedeemURLFmt   = "https://" + claudeResetAPIHost + "/api/organizations/%s/reset_rate_limits"
 	claudeResetLeaseTTL       = 90 * time.Second
 	claudeResetRecordTTL      = 365 * 24 * time.Hour
 	// An unconfirmed claim blocks every further redemption of the organization until

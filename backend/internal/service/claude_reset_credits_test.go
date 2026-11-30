@@ -3,13 +3,46 @@ package service
 import (
 	"context"
 	"encoding/json"
-	"github.com/stretchr/testify/require"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 )
+
+func TestClaudeResetTransportRestrictsDestination(t *testing.T) {
+	s := NewClaudeResetCreditService(nil, nil, nil, nil)
+	for _, tt := range []struct {
+		name   string
+		change func(*http.Request)
+	}{
+		{"non-HTTPS", func(req *http.Request) { req.URL.Scheme = "http" }},
+		{"different host", func(req *http.Request) { req.URL.Host = "example.invalid" }},
+		{"different port", func(req *http.Request) { req.URL.Host += ":8443" }},
+		{"Host override", func(req *http.Request) { req.Host = "example.invalid" }},
+		{"userinfo", func(req *http.Request) { req.URL.User = url.User("synthetic") }},
+		{"opaque URL", func(req *http.Request) { req.URL.Opaque = "//example.invalid/" }},
+		{"missing URL", func(req *http.Request) { req.URL = nil }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, claudeResetUsageURL, nil)
+			require.NoError(t, err)
+			tt.change(req)
+			// The malformed proxy makes the test fail offline if the request reaches client setup.
+			_, err = s.do(req, "://")
+			require.EqualError(t, err, "invalid Claude reset request destination")
+		})
+	}
+	t.Run("Anthropic HTTPS", func(t *testing.T) {
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, claudeResetUsageURL, nil)
+		require.NoError(t, err)
+		_, err = s.do(req, "://")
+		require.EqualError(t, err, "invalid proxy URL")
+	})
+}
 
 type resetAccountStub struct{ account *Account }
 
