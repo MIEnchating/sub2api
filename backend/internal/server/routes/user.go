@@ -53,6 +53,7 @@ func RegisterUserRoutes(
 				user.GET("/mcp/authorize", h.MCPOAuth.Preview)
 				user.POST("/mcp/authorize", h.MCPOAuth.Decide)
 			}
+			user.GET("/auto-credit", h.User.GetMyAutoCredit)
 			if h.Admin != nil && h.Admin.Setting != nil {
 				user.GET("/key-risks", h.Admin.Setting.GetMyKeyRisks)
 				user.POST("/key-risks/:id/acknowledge", h.Admin.Setting.AcknowledgeMyKeyRisk)

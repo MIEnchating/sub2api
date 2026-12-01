@@ -209,6 +209,9 @@ func createAccountRecord(ctx context.Context, client *dbent.Client, account *ser
 		}
 	}
 
+	if account.Platform == service.PlatformDeepseek {
+		delete(account.Extra, "deepseek_tools_supported")
+	}
 	builder := client.Account.Create().
 		SetName(account.Name).
 		SetNillableNotes(account.Notes).
@@ -920,7 +923,9 @@ func lockAndMergeAccountProbeExtra(
 			),
 			extra -> 'opencode_go_usage_auto_refresh',
 			extra -> 'opencode_go_usage_snapshot',
-			COALESCE(extra, '{}'::jsonb),concurrency,
+			CASE WHEN $2 = 'deepseek' AND jsonb_typeof(extra) = 'object'
+				AND (platform IS DISTINCT FROM $2 OR type IS DISTINCT FROM $3 OR (`+deepseekToolsBaseChangedSQL("$4::jsonb")+`))
+				THEN extra - 'deepseek_tools_supported' ELSE COALESCE(extra, '{}'::jsonb) END, concurrency,
 			status,
 			schedulable,
 			COALESCE(error_message, '')
@@ -1094,6 +1099,13 @@ func lockAndMergeAccountProbeExtra(
 			state = service.AutoConfigConcurrencyState{Concurrency: account.Concurrency}
 		}
 		extra[service.AutoConfigConcurrencyExtraKey] = state
+	}
+	delete(extra, "deepseek_tools_supported")
+	if supported, ok := currentExtra["deepseek_tools_supported"].(bool); account.Platform == service.PlatformDeepseek && ok {
+		if extra == nil {
+			extra = make(map[string]any)
+		}
+		extra["deepseek_tools_supported"] = supported
 	}
 	for _, key := range []string{
 		service.UpstreamBillingProbeEnabledExtraKey,
@@ -1371,6 +1383,10 @@ func (r *accountRepository) UpdateCredentials(ctx context.Context, id int64, cre
 		SET
 			credentials = $1::jsonb,
 			extra = CASE
+				WHEN jsonb_typeof(extra) IS DISTINCT FROM 'object' THEN extra
+				ELSE (SELECT CASE WHEN platform = 'deepseek' AND (`+deepseekToolsBaseChangedSQL("$1::jsonb")+`)
+					THEN cleaned - 'deepseek_tools_supported' ELSE cleaned END
+					FROM (SELECT CASE
 				-- 正确性依赖（非防御）：OpenCode 分支必须先于 Ollama 分支求值。两分支
 				-- 的 WHEN 并不互斥：Ollama 分支的守卫是宽谓词——NOT(ollamaMatch(old)
 				-- AND ollamaMatch(new)) 在旧行不匹配 ollama.com 基址时恒真，且两侧
@@ -1432,7 +1448,7 @@ func (r *accountRepository) UpdateCredentials(ctx context.Context, id int64, cre
 					AND credentials IS DISTINCT FROM $1::jsonb
 				THEN COALESCE(extra, '{}'::jsonb) - 'upstream_billing_probe'
 				ELSE extra
-			END,
+			END AS cleaned) AS managed_extra) END,
 			updated_at = NOW()
 		WHERE id = $2 AND deleted_at IS NULL
 	`, string(payload), id)
@@ -3692,105 +3708,7 @@ func (r *accountRepository) AutoPauseExpiredAccounts(ctx context.Context, now ti
 }
 
 func (r *accountRepository) UpdateExtra(ctx context.Context, id int64, updates map[string]any) error {
-	if scoped := r.accountTransactionScope(ctx); scoped != r {
-		return scoped.UpdateExtra(ctx, id, updates)
-	}
-	updates = stripAccountQualityProjections(stripExcelBPS403MarkerUpdates(stripCodexFingerprintSeedFromExtraUpdate(service.StripRetiredAccountExtra(updates))))
-	if hasCodexWindowUpdates(updates) {
-		_, err := r.UpdateCodexUsageSnapshot(ctx, id, updates)
-		return err
-	}
-	if len(updates) == 0 {
-		return nil
-	}
-
-	// 使用 JSONB 合并操作实现原子更新，避免读-改-写的并发丢失更新问题
-	payload, err := json.Marshal(updates)
-	if err != nil {
-		return err
-	}
-
-	clearProbeSnapshot := upstreamBillingProbeExplicitlyDisabled(updates) || upstreamBillingProbeSnapshotClearRequested(updates)
-	preserveAstraPause := codexHarvestOnlyExtraUpdate(updates)
-	durableSchedulerChange := shouldEnqueueSchedulerOutboxForExtraUpdates(updates) || clearProbeSnapshot || preserveAstraPause
-	baseCtx := ctx
-	contextTx := dbent.TxFromContext(ctx)
-	client := clientFromContext(ctx, r.client)
-	var tx *dbent.Tx
-	if durableSchedulerChange && contextTx == nil {
-		var txErr error
-		tx, txErr = r.client.Tx(ctx)
-		if txErr != nil && !errors.Is(txErr, dbent.ErrTxStarted) {
-			return txErr
-		}
-		if tx != nil {
-			defer func() { _ = tx.Rollback() }()
-			ctx = dbent.NewTxContext(ctx, tx)
-			client = tx.Client()
-		}
-	}
-	ownedAstraPause := false
-	if preserveAstraPause {
-		ownedAstraPause, err = astraOwnedHarvestPause(ctx, client, id)
-		if err != nil {
-			return err
-		}
-	}
-	extraExpression := "COALESCE(extra, '{}'::jsonb) || $1::jsonb"
-	if _, requested := updates["openai_excel_bps"]; requested {
-		extraExpression = reconcileExcelAuthorizationSQL(extraExpression, "credentials")
-		if updates["openai_excel_bps"] == true {
-			extraExpression = "(" + extraExpression + ") - 'openai_excel_bps_403_disabled_at' - 'openai_excel_bps_403_last_probe_at'"
-		}
-	}
-	extraExpression = enforceUpstreamBillingRateLimitProbeSQL(extraExpression, updates)
-	extraExpression = preserveProtectionExtraSQL(ctx, extraExpression)
-	if service.ShouldEnsureCodexFingerprintSeedForExtraUpdates(updates) {
-		extraExpression = ensureCodexFingerprintSeedSQL(extraExpression)
-	}
-	result, err := client.ExecContext(
-		ctx,
-		"UPDATE accounts SET extra = "+extraExpression+", updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL",
-		string(payload), id,
-	)
-
-	if err != nil {
-		return err
-	}
-
-	affected, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if affected == 0 {
-		return service.ErrAccountNotFound
-	}
-	if ownedAstraPause {
-		if err := advanceAstraHarvestPause(ctx, client, id); err != nil {
-			return err
-		}
-	}
-	if durableSchedulerChange {
-		if err := enqueueSchedulerOutbox(ctx, client, service.SchedulerOutboxEventAccountChanged, &id, nil, nil); err != nil {
-			return err
-		}
-		if tx != nil {
-			if err := tx.Commit(); err != nil {
-				return err
-			}
-		}
-		if contextTx == nil {
-			r.syncSchedulerAccountSnapshot(baseCtx, id)
-		}
-	} else {
-		// 观测型 extra 字段不需要触发 bucket 重建，但仍同步单账号快照，
-		// 让 sticky session / GetAccount 命中缓存时也能读到最新数据，
-		// 同时避免缓存局部 patch 覆盖掉并发写入的其它账号字段。
-		if dbent.TxFromContext(ctx) == nil {
-			r.syncSchedulerAccountSnapshot(ctx, id)
-		}
-	}
-	return nil
+	return r.updateExtra(ctx, id, updates, nil)
 }
 
 // UpdateUpstreamBillingProbeSnapshot stores a probe result only while the
@@ -4045,6 +3963,7 @@ func (r *accountRepository) BulkUpdate(ctx context.Context, ids []int64, updates
 	}
 	updates.Extra = stripAccountQualityProjections(stripExcelBPS403MarkerUpdates(stripCodexFingerprintSeedFromExtraUpdate(service.StripRetiredAccountExtra(updates.Extra))))
 	delete(updates.Extra, service.QualityModelIsolationKey)
+	delete(updates.Extra, "deepseek_tools_supported")
 
 	setClauses := make([]string, 0, 8)
 	args := make([]any, 0, 8)
@@ -4176,9 +4095,16 @@ func (r *accountRepository) BulkUpdate(ctx context.Context, ids []int64, updates
 				" AND COALESCE(btrim("+credentialPlaceholder+"::jsonb ->> 'account_mode') <> 'zen', true) IS NOT TRUE")
 	}
 
+	deepseekBaseEdited := false
+	for _, key := range deepseekToolsBaseKeys {
+		if _, ok := updates.Credentials[key]; ok {
+			deepseekBaseEdited = true
+			break
+		}
+	}
 	_, reconcileExcelSwitch := updates.Extra["openai_excel_bps"]
 	reconcileExcel := reconcileExcelSwitch || len(updates.Credentials) > 0
-	if reconcileExcel || len(updates.ExcelBPSAuthorizationPending) > 0 || len(updates.Extra) > 0 || len(ollamaGroupIdentityChanges) > 0 || len(opencodeGroupIdentityChanges) > 0 || ollamaProxyIdentityChanged != "" || updates.EnsureCodexFingerprintSeed || concurrencyPlaceholder != "" {
+	if deepseekBaseEdited || reconcileExcel || len(updates.ExcelBPSAuthorizationPending) > 0 || len(updates.Extra) > 0 || len(ollamaGroupIdentityChanges) > 0 || len(opencodeGroupIdentityChanges) > 0 || ollamaProxyIdentityChanged != "" || updates.EnsureCodexFingerprintSeed || concurrencyPlaceholder != "" {
 		extraExpression := "COALESCE(extra, '{}'::jsonb)"
 		if len(updates.Extra) > 0 {
 			payload, err := json.Marshal(updates.Extra)
@@ -4284,6 +4210,10 @@ func (r *accountRepository) BulkUpdate(ctx context.Context, ids []int64, updates
 		if len(caseBranches) > 0 {
 			extraExpression = "CASE" + strings.Join(caseBranches, "") + " ELSE " + extraExpression + " END"
 		}
+		if deepseekBaseEdited {
+			newCredentials := "(COALESCE(credentials, '{}'::jsonb) || " + credentialPlaceholder + "::jsonb)"
+			extraExpression = "(SELECT CASE WHEN platform = 'deepseek' AND jsonb_typeof(extra) = 'object' AND (" + deepseekToolsBaseChangedSQL(newCredentials) + ") THEN cleaned - 'deepseek_tools_supported' ELSE cleaned END FROM (SELECT (" + extraExpression + ") AS cleaned) AS managed_extra)"
+		}
 		if updates.EnsureCodexFingerprintSeed {
 			extraExpression = ensureCodexFingerprintSeedSQL(extraExpression)
 		}
@@ -4313,6 +4243,11 @@ func (r *accountRepository) BulkUpdate(ctx context.Context, ids []int64, updates
 		extraExpression = preserveProtectionExtraSQL(ctx, extraExpression)
 		if concurrencyPlaceholder != "" {
 			extraExpression = "CASE WHEN " + accountProtectionEnabledSQL + " AND jsonb_typeof(extra -> 'anti_degrade') = 'object' THEN jsonb_set(" + extraExpression + ", '{anti_degrade,max_concurrency}', to_jsonb((" + protectedConcurrencySQL(concurrencyPlaceholder) + ")::integer), true) ELSE " + extraExpression + " END"
+		}
+		if deepseekBaseEdited && len(updates.Extra) == 0 && updates.Concurrency == nil && !updates.EnsureCodexFingerprintSeed && len(updates.ExcelBPSAuthorizationPending) == 0 {
+			// Guard the complete expression: Excel reconciliation and protection
+			// preservation also expect an object and must not inspect scalar history.
+			extraExpression = "CASE WHEN jsonb_typeof(extra) IS DISTINCT FROM 'object' THEN extra ELSE " + extraExpression + " END"
 		}
 		setClauses = append(setClauses, "extra = "+extraExpression)
 	}

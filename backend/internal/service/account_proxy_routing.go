@@ -32,7 +32,10 @@ func (s *ConcurrencyService) acquireAccountProxyPoolSlot(ctx context.Context, ac
 		return &AcquireResult{}, nil
 	}
 	var once sync.Once
-	return s.admitAccountRequest(ctx, accountID, &AcquireResult{Acquired: true, ProxyID: proxyID, ReleaseFunc: func() {
+	return s.admitAccountRequest(ctx, accountID, &AcquireResult{Acquired: true, ProxyID: proxyID, ReleaseFunc: keepDrainingSlot(ctx, func(refreshCtx context.Context) (bool, error) {
+		selected, err := cache.AcquireAccountProxyPoolSlot(refreshCtx, accountID, ids, limit, requestID, proxyID)
+		return selected == proxyID, err
+	}, func() {
 		once.Do(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
@@ -41,7 +44,7 @@ func (s *ConcurrencyService) acquireAccountProxyPoolSlot(ctx context.Context, ac
 				slog.Warn("failed to release proxy slot", "account_id", accountID, "proxy_id", proxyID, "error", err)
 			}
 		})
-	}})
+	})})
 }
 
 // WithProxyRoute copies the account snapshot. Shared scheduler snapshots must

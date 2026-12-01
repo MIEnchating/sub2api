@@ -394,6 +394,51 @@ type UserLoadInfo struct {
 	LoadRate           int // 0-100+ (percent)
 }
 
+type slotRenewalIntervalKey struct{}
+
+// WithDrainingSlotTTL enables renewal only for handlers that keep working
+// after their HTTP client disconnects.
+func WithDrainingSlotTTL(ctx context.Context, ttl time.Duration) context.Context {
+	return context.WithValue(ctx, slotRenewalIntervalKey{}, ttl/3)
+}
+
+// HoldsDrainingSlot reports whether the forwarding handler owns release after disconnect.
+func HoldsDrainingSlot(ctx context.Context) bool {
+	_, ok := ctx.Value(slotRenewalIntervalKey{}).(time.Duration)
+	return ok
+}
+
+func keepDrainingSlot(ctx context.Context, refresh func(context.Context) (bool, error), release func()) func() {
+	interval, _ := ctx.Value(slotRenewalIntervalKey{}).(time.Duration)
+	if interval <= 0 {
+		return release
+	}
+	lifetime, stop := context.WithCancel(context.WithoutCancel(ctx))
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-lifetime.Done():
+				return
+			case <-ticker.C:
+				attempt, cancel := context.WithTimeout(lifetime, min(interval, 5*time.Second))
+				acquired, err := refresh(attempt)
+				cancel()
+				if err != nil && lifetime.Err() == nil {
+					logger.LegacyPrintf("service.concurrency", "Failed to renew draining request slot: %v", err)
+				} else if err == nil && !acquired {
+					return
+				}
+			}
+		}
+	}()
+	var once sync.Once
+	return func() { once.Do(func() { stop(); <-done; release() }) }
+}
+
 // AcquireAccountSlot reserves capacity while the scheduler still has candidates
 // to check. A trial request is counted only when the gateway admits it for forwarding.
 func (s *ConcurrencyService) AcquireAccountSlot(ctx context.Context, accountID int64, maxConcurrency int, proxyIDs ...int64) (*AcquireResult, error) {
@@ -448,7 +493,9 @@ func (s *ConcurrencyService) AcquireAccountSlot(ctx context.Context, accountID i
 		return s.admitAccountRequest(ctx, accountID, &AcquireResult{
 			Acquired:  true,
 			RequestID: requestID,
-			ReleaseFunc: func() {
+			ReleaseFunc: keepDrainingSlot(ctx, func(ctx context.Context) (bool, error) {
+				return s.cache.AcquireAccountSlot(ctx, accountID, maxConcurrency, requestID)
+			}, func() {
 				once.Do(func() {
 					bgCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 					defer cancel()
@@ -457,7 +504,7 @@ func (s *ConcurrencyService) AcquireAccountSlot(ctx context.Context, accountID i
 						logger.LegacyPrintf("service.concurrency", "Warning: failed to release account slot for %d (req=%s): %v", accountID, requestID, err)
 					}
 				})
-			},
+			}),
 		})
 	}
 
@@ -539,7 +586,7 @@ func (s *ConcurrencyService) AcquireUserGroupSlot(ctx context.Context, userID, g
 				logger.LegacyPrintf("service.concurrency", "Warning: failed to release user group slot for user=%d group=%d (req=%s): %v", userID, groupID, requestID, err)
 			}
 		},
-	}, userID, groupID, userMax, requestID), nil
+	}, userID, groupID, userMax, requestID, groupMax), nil
 }
 
 // UserSlotTracker records unlimited users in the existing concurrency set.

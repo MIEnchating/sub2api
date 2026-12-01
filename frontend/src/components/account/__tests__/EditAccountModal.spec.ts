@@ -4448,3 +4448,74 @@ describe('legacy fixed IPv6 edit safety', () => {
     wrapper.unmount()
   })
 })
+
+describe('OpenAI OAuth account RPM editor', () => {
+  const oauthAccount = () => ({ ...buildAccount(), type: 'oauth', credentials: { access_token: 'synthetic' } })
+  beforeEach(() => {
+    vi.clearAllMocks()
+    checkMixedChannelRiskMock.mockResolvedValue({ has_risk: false })
+    updateAccountMock.mockResolvedValue(oauthAccount())
+  })
+
+  it('places a default 0 limit after group billing and saves it with unrelated extra intact', async () => {
+    const wrapper = mountModal({ ...oauthAccount(), extra: { unrelated: true } })
+    await flushPromises()
+    const input = wrapper.get<HTMLInputElement>('[data-testid="account-rpm-limit"]')
+    expect(input.element.value).toBe('0')
+    const previous = wrapper.get('[data-testid="account-rpm-setting"]').element.previousElementSibling!
+    expect(previous.querySelector('[data-testid="account-group-rate-multiplier"]')).not.toBeNull()
+    await wrapper.get('#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock).toHaveBeenCalledWith(1, expect.objectContaining({ extra: expect.objectContaining({ base_rpm: 0, unrelated: true }) }))
+  })
+
+  it('round-trips a custom limit and explicit zero without re-enabling a disabled account', async () => {
+    const account = { ...oauthAccount(), extra: { base_rpm: 75, unrelated: true }, base_rpm: 75 }
+    const wrapper = mountModal(account)
+    await flushPromises()
+    expect(wrapper.get<HTMLInputElement>('[data-testid="account-rpm-limit"]').element.value).toBe('75')
+    await wrapper.get('[data-testid="account-rpm-limit"]').setValue(0)
+    await wrapper.get('#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    const saved = updateAccountMock.mock.calls[0][1].extra
+    expect(saved).toMatchObject({ base_rpm: 0, unrelated: true })
+    wrapper.unmount()
+    const reopened = mountModal({ ...oauthAccount(), extra: saved })
+    await flushPromises()
+    expect(reopened.get<HTMLInputElement>('[data-testid="account-rpm-limit"]').element.value).toBe('0')
+    await reopened.get('[data-testid="account-rpm-limit"]').setValue(333)
+    await reopened.get('#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock.mock.calls[1][1].extra.base_rpm).toBe(333)
+  })
+
+  it.each([-1, 1.5, 10001])('rejects an invalid limit %s before calling the API', async (limit) => {
+    const wrapper = mountModal(oauthAccount())
+    await flushPromises()
+    await wrapper.get('[data-testid="account-rpm-limit"]').setValue(limit)
+    await wrapper.get('#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock).not.toHaveBeenCalled()
+    expect(showErrorMock).toHaveBeenCalledWith('admin.accounts.quotaControl.rpmLimit.invalidLimit')
+  })
+
+  it('defaults a cleared input to 0 and excludes unsupported API key accounts', async () => {
+    const wrapper = mountModal(oauthAccount())
+    await flushPromises()
+    await wrapper.get('[data-testid="account-rpm-limit"]').setValue('')
+    await wrapper.get('#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock.mock.calls[0][1].extra.base_rpm).toBe(0)
+    wrapper.unmount()
+    const apiKey = mountModal(buildAccount())
+    await flushPromises()
+    expect(apiKey.find('[data-testid="account-rpm-limit"]').exists()).toBe(false)
+  })
+
+  it('keeps the RPM editor available without retired announcements', async () => {
+    const wrapper = mountModal(oauthAccount())
+    await flushPromises()
+    expect(wrapper.get('[data-testid="account-rpm-setting"]').getComponent(NewFeatureBadge).find('button').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="account-rpm-limit"]').exists()).toBe(true)
+  })
+})

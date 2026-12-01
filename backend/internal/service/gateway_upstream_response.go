@@ -1287,8 +1287,8 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 		if err != nil {
 			var sseErr *sseStreamErrorEventError
 			isSSEError := errors.As(err, &sseErr)
-			safetyRejection := isSSEError && isAnthropicCompatSafetyRejection([]byte(sseErr.RawData))
-			if !isSSEError || safetyRejection || c.Writer.Written() || usage.hasObservedTokens() {
+			safetyRejection := isSSEError && (isAnthropicCompatSafetyRejection([]byte(sseErr.RawData)) || isAnthropicStructuredSafetyRejection([]byte(sseErr.RawData)))
+			if !isSSEError || safetyRejection || c.Writer.Written() || usage.hasObservedTokens() || claudeToolRecoveryResent(c) {
 				message := "upstream stream protocol failure"
 				kind := "stream_protocol_error"
 				if errors.Is(err, errAnthropicToolCallMarkupAsText) {
@@ -1387,7 +1387,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 				status.readErr = io.EOF
 				if failure := status.failure(); failure != nil {
 					// An empty stream leaves no client message or measured usage to preserve.
-					if failure.errType == "stream_incomplete" && !c.Writer.Written() && !sawUpstreamLine && !usage.hasObservedTokens() {
+					if failure.errType == "stream_incomplete" && !c.Writer.Written() && !sawUpstreamLine && !usage.hasObservedTokens() && !claudeToolRecoveryResent(c) {
 						appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
 							ProxyID: opsUpstreamProxyID(account), ProxyName: opsUpstreamProxyName(account),
 							Platform: account.Platform, AccountID: account.ID, AccountName: account.Name,
@@ -1438,7 +1438,7 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 				// 默认 *net.OpError 的 Error() 会泄露内部 IP/端口和上游地址。完整 ev.err
 				// 仅在下方 LegacyPrintf 内部日志中保留供运维诊断。
 				disconnectMsg := "upstream stream disconnected: " + sanitizeStreamError(ev.err)
-				if !c.Writer.Written() && !usage.hasObservedTokens() {
+				if !c.Writer.Written() && !usage.hasObservedTokens() && !claudeToolRecoveryResent(c) {
 					logger.LegacyPrintf("service.gateway", "Upstream stream read error before any client output (account=%d), failing over: %v", account.ID, ev.err)
 					body, _ := json.Marshal(map[string]any{
 						"type": "error",
@@ -1460,6 +1460,9 @@ func (s *GatewayService) handleStreamingResponse(ctx context.Context, resp *http
 				}
 				if err := flushToolCarry(); err != nil {
 					return clientGone(err)
+				}
+				if claudeToolRecoveryResent(c) {
+					MarkResponseCommitted(c)
 				}
 				if err := sendErrorEvent("stream_read_error", disconnectMsg); err != nil {
 					return clientGone(err)

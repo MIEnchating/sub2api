@@ -1001,6 +1001,32 @@ describe('admin UsageView model audit export', () => {
 		expect(row[cacheRateIndex]).toBe('0%')
 		expect(saveAs).toHaveBeenCalledTimes(1)
 	})
+
+	it('keeps cache-rate and cost columns aligned for priced and unpriced system probes', async () => {
+		exportList.mockResolvedValue({ items: [
+			{ id: 1, model: 'probe', input_tokens: 60, output_tokens: 10, cache_read_tokens: 40, cache_creation_tokens: 0,
+				quality_usage: {}, billing_mode: '', total_cost: 0, actual_cost: 0, account_rate_multiplier: null },
+			{ id: 2, model: 'probe', input_tokens: 60, output_tokens: 10, cache_read_tokens: 40, cache_creation_tokens: 0,
+				quality_usage: {}, billing_mode: 'token', total_cost: 2, actual_cost: 0, account_stats_cost: 4, account_rate_multiplier: 0.25 },
+		], total: 2, pages: 1 })
+		const wrapper = mountRouteFilteredUsageView()
+		try {
+			vi.advanceTimersByTime(120)
+			await flushPromises()
+			await (wrapper.vm as any).exportToExcel()
+			const headers = aoaToSheet.mock.calls[0][0][0]
+			const [unpriced, priced] = sheetAddAoa.mock.calls[0][1]
+			expect(unpriced).toHaveLength(headers.length)
+			expect(priced).toHaveLength(headers.length)
+			for (const row of [unpriced, priced]) expect(row[headers.indexOf('usage.latencyCacheRate')]).toBe('40.0%')
+			for (const name of ['admin.usage.inputCost', 'usage.original', 'usage.accountBilled', 'usage.accountMultiplier']) {
+				expect(unpriced[headers.indexOf(name)]).toBe('')
+			}
+			expect(priced[headers.indexOf('usage.original')]).toBe('2.000000')
+			expect(priced[headers.indexOf('usage.accountBilled')]).toBe('1.000000')
+			for (const row of [unpriced, priced]) expect(row[headers.indexOf('usage.userBilled')]).toBe('0.000000')
+		} finally { wrapper.unmount() }
+	})
 })
 
 

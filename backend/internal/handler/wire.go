@@ -304,9 +304,11 @@ func ProvideUserHandler(
 	affiliateService *service.AffiliateService,
 	userPlatformQuotaRepo service.UserPlatformQuotaRepository,
 	scheduledTestService *service.ScheduledTestService,
+	autoCredit service.AutoCreditRepository,
 ) *UserHandler {
 	h := NewUserHandler(userService, authService, emailService, emailCache, affiliateService, userPlatformQuotaRepo)
 	h.SetScheduledTestService(scheduledTestService)
+	h.autoCredit = autoCredit
 	return h
 }
 

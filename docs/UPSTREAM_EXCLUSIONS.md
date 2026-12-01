@@ -11,6 +11,157 @@
 
 历史迁移与校验和保持兼容。两个 fork 的新增迁移若与现有迁移或主上游撞号，需审查 DDL 及依赖、保留已发布文件，并验证从空库和现有库升级。
 
+## 2026-12-01 全量验证集中修复（第 1/3 轮）
+
+完整失败清单仅有前端完整测试；独立日志为 `20261201T163001Z-2704344-check-_.log.djcYXR`，736 个套件中仅 `DeepseekToolPricingFields.spec.ts` 的 `shares a dismissal across pricing dialogs and persists it for this user` 失败，错误为第 33 行期望按钮存在但实际不存在。该测试逐字继承 `ranxi/production`，与本项目已退役 `NewFeatureBadge` 的行为及既有回归冲突。
+
+将该用例改为验证无用户及两个用户身份下均不显示徽标，创建、编辑和重新打开的表单仍可使用，历史偏好保持原文；通过真实输入验证工具价格单位转换、零价、清空及弹窗间隔离。保留已有工具价格换算、通配规则和中英文文案断言，没有恢复徽标。仅修改测试和本记录，权限、计费实现、调度、日志和数据库运行逻辑保持。
+
+外层本次完整验证中的 Release 工作流及打包元数据、后端各项、前端类型检查、构建及安全审计均已通过；本轮补充 Release／归档／校验和／提交绑定／更新清单回归 17 项、功能排除回归 12 项和前端三个套件 15 项测试通过。按 `upstream/main` 执行功能排除检查通过，保留主上游原生图片功能，未新增 fork 生图或共享账号池路径。相对 `v2026.10.23` 的已发布 SQL 原文检查通过，17 条历史 checksum 兼容规则参数全部保留。整套验证交由外层脚本重跑。
+
+本轮前端全量类型检查、修改测试文件 ESLint、最终 diff 空白和冲突标记检查均通过。没有 fetch、暂存、提交、推送、打标签、发布、服务重启或访问密钥；未发布新版本。
+
+## 2026-12-01 第三上游集中冲突修复（第 1/3 轮）
+
+接手 HEAD 为 `1cb3df7c0`，本项目基线 `origin/main=eca5ff3a7`，主上游 `f53641e53`、第二上游 `8867bca3d` 已合入，当前合并第三上游 `33ccaf48c`。读取三个上游的本地提交记录与双方实现，没有 fetch。累计窗口从 `v2026.10.23=23fd58735` 开始，三个上游去重后为 **4838 个非合并提交**；此前已合入但未发布的全部更新和风险仍在本次审查范围内。
+
+逐段解决 31 个文本冲突文件，并修复自动合并的语义冲突：
+
+- `wire_gen.go` 和 handler provider 同时保留定时测试与用户历史垫付查询；消除重复 provider。服务版本保持 `2026.10.23`，没有发布新版本。
+- 历史垫付查询新增只读仓储，在 repeatable-read、read-only 事务内按认证用户读取待付款总额和 ID 游标分页；不读取私有触发标识/备注，不复活已退役的自动发放、配置写入或邮件队列。用户详情与充值页保留第三上游的历史查询，前端补齐翻页和重试文案。
+- DeepSeek 保留 search/fetch/OCR/ASR/TTS、文件归属、文件上传配额、多分组准入、按工具单位定价及跨协议输入兼容。新 handler 适配本项目正文错误签名、准入否决和 429 恢复参数；头覆写沿用本项目带调用身份上下文的实现。账号 extra 更新融合原有质量状态剥离、保护状态、Excel 授权、Astra pause、Codex 用量快照及事务 outbox，不以第三上游简化版覆盖原逻辑。批量凭据编辑的历史标量/JSON null 保护放在最终 SQL 表达式外层，同时覆盖 Excel 授权和保护状态处理，避免新增内部 guard 被本项目外层 JSONB 操作绕过。
+- 文件 owner 固定选路保留本项目严格分层、API Key fallback、利润门与风险选路；风险指定账号不持有该文件时拒绝调度。工具 handler 继续使用本项目准入否决预算，否决不占实际上游换号次数；严格分层记录真实失败并遍历有限候选，不被普通换号上限提前截断。原生图片尺寸分档与溢出粘性逻辑保持。
+- 断线后的 OCR/TTS 槽位续租保留原有账号准入；用户分组续租跟随原子回退后的分组和额度，代理池续租固定原出口，释放幂等并停止续租。DeepSeek 工具在最终账号刷新时恢复已预留代理，并拒绝代理池或并发上限变化，避免用默认出口发送已预留其它出口的请求。API Key 槽位继续使用本项目已有的独立生命周期。
+- Claude 工具恢复保留可选开关和单次恢复边界、原参数字节、真实用量与终态错误身份；结构化安全拒绝不进入账号惩罚/再切换；保留本项目已有的明确 safeguard-policy 文本终止边界，并分别覆盖普通 api_error 的原有切换与已知策略文本不重试。恢复重发使用本项目账号出站包装，保留实际并发和既有 429 预算。代理 TCP 阶段标记与 TLS session cache 同时保留，模型目录仅在实际发送时选择代理，缓存读取不轮换出口；保留 IPv6/退役账号检查。
+- IP 白名单和记录分页融合本项目通用控件、焦点与键盘操作；RPM 保留 OAuth 自动配置默认 200、账号编辑默认 0 和显式关闭语义。账号运维余额刷新、邮箱增量添加、400 历史诊断、WS 当前 turn 凭据错误单次留档保留。公告徽标沿用本项目退役行为，相关新增测试改为验证设置仍可使用。
+
+本轮再次逐路径核对既有排除记录。复核发现上一版把 65 个主上游原生批量专属文件和 7 个异步单图文件列入 `excluded_batch_image_paths`，名称容易误导；这些文件实际均逐字节等于当前 `upstream/main`，必须保留，不属于被排除功能。现已从排除路径清单中移除，仅列出确属 fork 且候选中不存在的专属文件。普通图片 handler/service/尺寸路由仍逐段对比主上游；其中 API Key 并发、调度准入、账号健康、Excel 原生端点拒绝、HTTP2 恢复及本项目严格分层/利润准入属于通用或本项目行为，保留。两个 fork 的额外模型/路由/计费/最低收费/QQ 生图/BPS 生成端点继续排除。混合代码位置包括 `backend/internal/handler/openai_images.go`、`backend/internal/service/openai_images.go`、`backend/internal/service/openai_images_responses.go`、`backend/internal/service/admin_group_duplicate.go`、`backend/internal/service/deepseek_recovery_projection_test.go`、`backend/cmd/server/wire_gen.go` 及 `backend/internal/repository/migrations_proxy_pool.go`；按主上游实现核对并只排除 fork 生图逻辑，保留非生图行为。`backend/migrations/302_qq_bot_image_intent.sql` 的文件身份和已发布内容保持，runner 仅对新安装执行保留图片引用来源 ID 的 DDL，不创建 fork 生成计划表。图片输入、OCR 和视觉理解继续保留。
+
+发布基准的 354 份 SQL 原文及 17 条 checksum 兼容规则均完整不变，累计新增仍为 242 份 SQL，本轮没有新增或修改迁移。第二上游 406–412、第三上游 413–415 的既有重编号和 DDL 依赖适配保持。批量历史 159–169/187/234、302 原 SQL 身份、checksum、历史记录和冻结余额均保留；没有执行数据库操作。
+
+累计保留主上游 Codex、Gemini/Vertex、Anthropic/Antigravity 修复；第二上游的探针用量定价/智力详情、分组探针、流式监控、质量恢复、严格分层/利润控制、Codex/Excel/BPS/Mihomo、QQ 非生图、普通账号代理池及订单/发票/充值券；第三上游既有多分组授权、区域签名快照、HTTP/WS 历史保护、SLA、免费层统计、MCP OAuth 生命周期和 Grok 视频兼容。本项目更新器强制校验和继续保留。
+
+明确继续排除的共享账号池专属路径：
+- `backend/migrations/255_retire_shared_account_pool.sql`
+- `backend/migrations/retire_shared_account_pool_integration_test.go`
+
+本轮删除或明确继续排除的 fork 生图二开路径（按主上游及两个 fork 树逐项复核）：
+- `.github/scripts/image-header-timeout-screenshot.mjs`
+- `.github/scripts/prepare-image-usage-free-fast-red.py`
+- `.github/workflows/image-header-timeout.yml`
+- `.github/workflows/issue765-image-scheduler.yml`
+- `backend/internal/handler/admin/group_handler_image_choice_test.go`
+- `backend/internal/handler/batch_image_error_message_test.go`
+- `backend/internal/handler/image_billing_response.go`
+- `backend/internal/handler/image_billing_response_test.go`
+- `backend/internal/handler/image_task_error_message_test.go`
+- `backend/internal/handler/moderation_upstream_images_test.go`
+- `backend/internal/handler/pr714_image_header_timeout_test.go`
+- `backend/internal/pkg/imageeditcompat/convert.go`
+- `backend/internal/pkg/imageeditcompat/convert_test.go`
+- `backend/internal/qqbot/chat_image_tool.go`
+- `backend/internal/qqbot/chat_image_tool_integration_test.go`
+- `backend/internal/qqbot/chat_image_tool_test.go`
+- `backend/internal/qqbot/image_edit.go`
+- `backend/internal/qqbot/image_edit_integration_test.go`
+- `backend/internal/qqbot/image_edit_test.go`
+- `backend/internal/qqbot/image_intent.go`
+- `backend/internal/qqbot/image_intent_eval_test.go`
+- `backend/internal/qqbot/image_intent_helpers_integration_test.go`
+- `backend/internal/qqbot/image_intent_integration_test.go`
+- `backend/internal/qqbot/image_intent_store.go`
+- `backend/internal/qqbot/image_intent_test.go`
+- `backend/internal/qqbot/image_output.go`
+- `backend/internal/qqbot/image_output_integration_test.go`
+- `backend/internal/qqbot/image_output_test.go`
+- `backend/internal/qqbot/image_progress_integration_test.go`
+- `backend/internal/qqbot/setup_image_integration_test.go`
+- `backend/internal/repository/batch_image_money_integration_test.go`
+- `backend/internal/repository/batch_image_owned_money.go`
+- `backend/internal/repository/batch_image_receipt.go`
+- `backend/internal/repository/batch_image_receipt_integration_test.go`
+- `backend/internal/repository/batch_image_snapshot_roundtrip_integration_test.go`
+- `backend/internal/repository/image_billing_recovery_export_test.go`
+- `backend/internal/repository/image_billing_recovery_integration_test.go`
+- `backend/internal/repository/pr714_image_header_timeout_test.go`
+- `backend/internal/repository/scheduler_cache_image_authorization_integration_test.go`
+- `backend/internal/repository/scheduler_cache_image_authorization_test.go`
+- `backend/internal/service/batch_image_error_message_test.go`
+- `backend/internal/service/batch_image_legacy_receipt_test.go`
+- `backend/internal/service/batch_image_money_precision_test.go`
+- `backend/internal/service/image_intent_prefilter_test.go`
+- `backend/internal/service/image_task_error_message_test.go`
+- `backend/internal/service/image_usage_billing.go`
+- `backend/internal/service/image_usage_billing_test.go`
+- `backend/internal/service/openai_excel_bps_images.go`
+- `backend/internal/service/openai_excel_bps_images_e2e_test.go`
+- `backend/internal/service/openai_excel_bps_images_test.go`
+- `backend/internal/service/openai_image_routing.go`
+- `backend/internal/service/openai_image_routing_test.go`
+- `backend/internal/service/openai_images_allowlist.go`
+- `backend/internal/service/openai_images_allowlist_test.go`
+- `backend/internal/service/openai_images_billing_error_test.go`
+- `backend/internal/service/openai_images_form_compat_test.go`
+- `backend/internal/service/openai_images_gif_test.go`
+- `backend/internal/service/openai_images_header_timeout_test.go`
+- `backend/internal/service/pr885_images_refresh_test.go`
+- `backend/internal/service/qq_bot_setup_image_test.go`
+- `backend/migrations/305_batch_image_owned_money.sql`
+- `backend/migrations/369_qq_bot_image_intent.sql`
+- `docs/OPENAI_IMAGE_ACCOUNT_ROUTING.md`
+- `docs/extra-image-models.md`
+- `docs/features/image-usage-billing.md`
+- `docs/image-edit-form-compat.md`
+- `docs/screenshots/image-usage/README.md`
+- `docs/screenshots/image-usage/manifest.json`
+- `frontend/src/api/__tests__/batchImage.panel.spec.ts`
+- `frontend/src/components/account/ExtraImageModelsField.vue`
+- `frontend/src/components/admin/qqbot/QQBotImageAISettings.vue`
+- `frontend/src/components/admin/qqbot/__tests__/QQBotImageAISettings.spec.ts`
+- `frontend/src/i18n/locales/en/imageUsage.ts`
+- `frontend/src/i18n/locales/zh/imageUsage.ts`
+- `frontend/src/utils/extraImageModels.ts`
+
+累计仍未消除的产品边界：
+- 累计迁移 300 将 API Key 摘要化，旧明文认证节点不能混跑，回滚旧认证程序需要匹配的数据库备份。
+- 已经执行旧版 324、390、398 退役迁移且没有完整归档的数据库，无法恢复此前删除的遥测和流量历史；当前归档只能保护后续升级。
+- 迁移 353 停调旧 VM 母/影子账号；旧版 404 缺少完整出口和停调前状态，405 只能恢复可辨识的代理绑定，相关部署仍需核对归档并迁移出口。
+- 缺少 Redis 队列的历史批量任务及旧 fork 已提交但未终结的供应商任务，可能不能由原生恢复流程自动结算，冻结余额仍需对账。
+- 利润配置或快照读取失败时保留放行策略，异常期间可能选择低于目标毛利率的账号。
+- 质量检测中 HTML 生成成功但视觉裁判不可用或失败时仍可能判定通过，恢复未经视觉确认的账号。
+- 新区域签名快照字段会被旧版严格 reader 拒绝，混用新 publisher 与旧 reader 可能中断区域鉴权。
+- 共享 Redis 槽位命名空间内混用不同 API Key TTL，短 TTL 实例可能提前裁剪活跃长 TTL 槽位并超授容量。
+- EasyPay 回调仍拒绝非标准附加字段，相关支付依赖标准回调或主动查询和对账恢复。
+- 图片下载使用环境代理时，本地 DNS 预检无法约束代理实际解析的目的地址，代理仍需限制私网访问。
+- Claude 防护可能拒绝刻意在独立文本块开头展示同形已声明工具示例的回复；此类示例需要代码围栏或前置说明。
+- DeepSeek 上传已发送但结果不明时，Redis 配额预占不会自动过期，需核对上游库存后定向释放；旧节点不执行新增配额准入，混用新旧上传节点会绕过配额。
+
+前端 19 套件共 456 项专项测试通过（对修复后的三个套件最终重跑 98 项通过），全量类型检查和冲突文件定向 ESLint 通过；前端打包及最终后端生产构建通过，产物均仅在 /tmp。Vue 类型检查与打包分开执行。部署 compose 安全回归、正文/解压预算、代理 TCP 阶段、配额配置、IP 白名单和 apicompat 包专项通过。专项不能代替完整后端、真实空库/升级数据库集成及远端 CI。
+
+最终后端边界专项：handler 26 个顶层用例/118 项测试与子测试、仓储 6 个顶层/13 项、管理 handler 2 个顶层/12 项、中间件 5 个顶层/61 项和路由 3 个顶层/7 项全部通过，合计 42 个顶层/211 项；使用正式 Go 1.27.4，并关闭 service 包优化及内联以控制测试编译资源。保留真实生产类型的固定代理公共 API 独立回归也通过，临时测试目录已删除。最终生产构建保留正常优化，仅沿用已验证的 service 包禁用内联参数；前后端产物仅在 /tmp。完整 service 包尝试没有完成，早先 269 项断言通过后遇监听限制，不把非零退出的整包运行记为通过；真实 Redis/数据库和网络监听用例由外层继续验证。本阶段发现的行锁 mock、退役夹具引用、标量 extra 的 SQL guard 和安全拒绝测试语义问题均已修复并重跑对应专项。
+
+真实索引及全部 `:2/:3`、HEAD/MERGE_HEAD 保留接手状态。没有 fetch、git add、commit、push、打 tag、发布或服务重启；临时 Git 索引和对象只写入 `/tmp/dec01-ranxi-review/`。验证、逐路径来源、迁移及累计窗口证据也位于该目录。
+
+## 2026-12-01 第二上游集中冲突修复（第 1/3 轮）
+
+接手基线为 `origin/main=eca5ff3a7`，当前合并 `overdraft/sub2api-custom=8867bca3d`，主上游仍为 `f53641e53`。读取三个远端的已有提交记录；按本轮要求没有 fetch。第三上游当前引用为 `33ccaf48c`，其中 `eb464c37c` 之后的新增内容属于后续第三上游合并阶段，本节不把它们记为已合入。累计审查窗口仍从已发布 `v2026.10.23=23fd58735` 开始，当前已纳入的三个上游去重后有 4770 个非合并提交，包含以前已合并但尚未发布的更新。
+
+本轮处理四个文本冲突文件，没有整文件选择一方覆盖另一方：服务 `VERSION` 保持本项目已发布日期 `2026.10.23`，第二上游版本通过 `FORK_VERSION` 表达；`wire_gen.go` 只给已有的账号测试服务补入定价解析器，保留原有插件依赖顺序、CRS 导入校验和配置、性能服务的 Redis/配置参数以及原生批量任务启动/停止接线，避免重复声明服务。`UsageTable.vue` 融合第二上游的探针账号成本和未定价显示，同时保留本项目客户成本快照、探针附加费明细、可固定的弹层、移动端交互、排队耗时和缓存率。`UsageView.vue` 的导出保留缓存率列及完整身份/模型审计列，未知探针成本与账号倍率导出为空，用户扣款继续为零。
+
+第二上游本轮新增的定时探针定价及智力检测详情弹窗完整保留：成本按实际出站模型、reasoning effort、请求时间、账号倍率和分组/渠道规则计算；每次实际请求沿用独立预占及幂等留档，不扣客户余额。详情弹窗保留轮次、账号分页、模型切换、检查项、请求取消和失败重试，展示的是既有 HTML 输出及视觉理解，不是图片生成。沿调用链核对缺失最终 token 的处理：既有账号统计定价助手对零 token 成本返回 nil，保持未知，不需要额外改写；不依赖 token 的有效按次账号报价继续保留。新增包含缓存率列的已定价/未定价探针导出回归。
+
+重新逐项核对此前 101 个生图排除位置：75 个专属路径仍不存在；19 个有 fork 改写的原生批量路径继续采用主上游实现；其余共用文件只保留通用修复和历史兼容。65 个原生批量专属文件及 7 个异步单图文件与当前主上游逐字节一致。普通图片 handler/service 与主上游逐段比较，差异仅为通用 API Key 并发、调度准入、账号健康、Excel 原生端点拒绝、HTTP2 恢复以及本项目严格分层/利润准入后的粘性兼容；没有恢复 fork 的图片路由、模型授权、计费回执或最低收费。QQ 仅保留视觉输入、引用记忆及普通迁移回归；`migrations_proxy_pool.go` 对 302 仅执行引用字段 DDL，保留历史 SQL 身份，不创建生图意图队列。共享账号池专属的 `255_retire_shared_account_pool.sql` 和 `retire_shared_account_pool_integration_test.go` 继续明确排除，普通账号池和代理池保留。逐路径来源证据位于 `/tmp/dec01-review/excluded-image-audit.json`，原生文件证据位于同目录的 `native-audit.json`。
+
+发布基准的 354 份 SQL 原文及迁移运行器原有 17 条校验和兼容定义均完整不变，累计新增 SQL 仍为 242 份，本轮没有新增迁移。历史批量 SQL 159–169、187、234 及 QQ 迁移 302 的原始文件及 checksum 均保留；第二上游 406–412、第三上游 413–415 的重编号及依赖适配保持原样。未删除历史任务、记录、归档或冻结余额。迁移清单和历史同号分组见 `/tmp/dec01-review/migration-audit.json`。
+
+累计保留第二上游的分组探针、流式渠道监控、质量恢复、严格分层、利润控制、Codex/Excel/BPS/Mihomo、QQ 非生图、订单/发票/充值券；保留已合入第三上游的多分组授权、区域签名快照、HTTP/WS 历史保护、SLA、免费层统计、MCP OAuth 生命周期、Claude 工具文本防护和 Grok 视频兼容。主上游普通生图、编辑、异步单图及原生批量生图完整保留，更新器仍强制校验和。
+
+累计仍需披露的具体边界沿用上一阶段，并核对相关代码未被本轮覆盖：摘要密钥不支持旧明文认证节点混跑；已执行旧退役迁移且无归档的历史数据不能恢复；旧 VM/代理退役部署仍需核对出口；丢失 Redis 队列或旧 fork 未终结供应商任务的冻结余额需对账；利润配置读取失败及视觉裁判不可用时的既有放行边界；区域签名快照的新旧 reader 兼容；共享 Redis 槽位混用不同 TTL 的容量边界；EasyPay 非标准回调字段拒绝；环境代理实际 DNS 目的地址不受本地图片预检约束；Claude 同形工具示例可能误判。没有把后续待合并提交、测试运行环境或尚未启动的远端工作流列为产品风险。
+
+本轮验证：最终源码后端探针专项 22 个顶层用例、62 项测试及子测试通过（使用正式 Go 1.27.4，低并发并关闭 service 包内联）；前后端生产构建通过。前端用量表、智力轮次及导出共 3 套件最终 183 项通过（先前 182 项后补充导出回归，导出套件 36 项重跑通过）；预览隔离与国际化 5 套件 41 项通过。修改组件和其传递依赖的类型检查及修改文件 ESLint 通过；全量类型检查受内存上限中止，不记为通过。后端最终源码生产构建通过，产物仅在 `/tmp/dec01-review/sub2api-server`。仓储 integration 标签编译通过，未把编译等同于真实空库/升级集成执行。功能排除检查及 12 项规则回归、修改 Go 文件 gofmt、全跟踪源码真实冲突标记、临时索引相对 HEAD/发布基准的空白检查通过；真实索引、所有 stage 和 HEAD/MERGE_HEAD 未变。完整 service 包初次编译受资源限制终止，专项低并发重跑记录与最终构建结果保存在同一证据目录，不将专项验证宣称为完整验证集或远端 CI 已完成。
+
+本阶段只修改工作树，真实索引和全部 `:2/:3`、HEAD/MERGE_HEAD 保持原样，供外层检查后暂存；未 fetch、git add、commit、push、打 tag、发布或重启服务。验证证据位于 `/tmp/dec01-review/`，不将专项验证表述为全量数据库升级或远端 CI 已通过。
+
 ## 2026-11-30 最终三上游兼容审查
 
 本阶段接手的候选为 `9af3e3c90`，`origin/main=d6a0e8e77`，主上游 `f53641e53`、第二上游 `1e1a48f7d`、第三上游 `eb464c37c` 均为候选祖先。接手时工作树干净、真实索引没有未合并条目，前阶段的 8 处文件冲突已由外层合入候选；本阶段没有重建或改写真实索引。审查继续覆盖发布基准 `v2026.10.23=23fd587350eb02645d5cac41796f837b2fb957a5` 到候选的全部累计差异，而非仅本次第三上游增量：三上游去重后 4769 个非合并提交，接手时净差异为 7576 个文件、1053744 行增加、54131 行删除。

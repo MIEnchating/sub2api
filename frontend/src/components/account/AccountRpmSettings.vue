@@ -42,10 +42,10 @@ const strategies = [
             max="1000"
             step="1"
             class="mt-1"
-            :placeholder="t('admin.accounts.quotaControl.rpmLimit.baseRpmPlaceholder')"
+            :placeholder="strict ? '200' : t('admin.accounts.quotaControl.rpmLimit.baseRpmPlaceholder')"
           />
         </label>
-        <p class="input-hint">{{ t('admin.accounts.quotaControl.rpmLimit.baseRpmHint') }}</p>
+        <p class="input-hint">{{ t(strict ? 'admin.accounts.quotaControl.rpmLimit.strictBaseRpmHint' : 'admin.accounts.quotaControl.rpmLimit.baseRpmHint') }}</p>
       </div>
 
       <template v-if="!strict">
