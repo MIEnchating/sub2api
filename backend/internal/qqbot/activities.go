@@ -18,17 +18,19 @@ const (
 )
 
 type CheckinConfig struct {
-	CouponTemplateID   int64                      `json:"coupon_template_id,omitempty"`
-	CouponQuantity     int                        `json:"coupon_quantity,omitempty"`
-	Milestones         []CheckinMilestone         `json:"milestones"`
-	StreakReward       *GrowthReward              `json:"streak_reward,omitempty"`
-	StreakDays         int                        `json:"streak_days"`
-	StreakChances      int                        `json:"streak_chances"`
-	Growth             GrowthConfig               `json:"growth"`
-	Enabled            bool                       `json:"enabled"`
-	MinAmount          float64                    `json:"min_amount"`
-	MaxAmount          float64                    `json:"max_amount"`
-	RewardDistribution *CheckinRewardDistribution `json:"reward_distribution,omitempty"`
+	CountingEligibility *CheckinEligibilityRules   `json:"counting_eligibility,omitempty"`
+	Eligibility         *CheckinEligibilityRules   `json:"eligibility,omitempty"`
+	CouponTemplateID    int64                      `json:"coupon_template_id,omitempty"`
+	CouponQuantity      int                        `json:"coupon_quantity,omitempty"`
+	Milestones          []CheckinMilestone         `json:"milestones"`
+	StreakReward        *GrowthReward              `json:"streak_reward,omitempty"`
+	StreakDays          int                        `json:"streak_days"`
+	StreakChances       int                        `json:"streak_chances"`
+	Growth              GrowthConfig               `json:"growth"`
+	Enabled             bool                       `json:"enabled"`
+	MinAmount           float64                    `json:"min_amount"`
+	MaxAmount           float64                    `json:"max_amount"`
+	RewardDistribution  *CheckinRewardDistribution `json:"reward_distribution,omitempty"`
 	RechargeRequirement
 }
 type InviteConfig struct {
@@ -199,7 +201,13 @@ func validateCheckin(c CheckinConfig) error {
 	if !validRewardAmount(c.MinAmount) || !validRewardAmount(c.MaxAmount) || c.MinAmount > c.MaxAmount {
 		return errors.New("签到金额需在 0 到 1000 USD 之间，最多 8 位小数，最低金额不能高于最高金额")
 	}
-	return validateRechargeRequirement(c.RechargeRequirement)
+	if err := validateRechargeRequirement(c.RechargeRequirement); err != nil {
+		return err
+	}
+	if err := validateCheckinEligibility(c.Eligibility); err != nil {
+		return err
+	}
+	return validateCheckinEligibility(c.CountingEligibility)
 }
 func validateLottery(c LotteryConfig) error {
 	if strings.TrimSpace(c.Title) == "" || len([]rune(c.Title)) > 60 {
@@ -277,6 +285,14 @@ func (s *Service) saveActivityConfig(ctx context.Context, key string, lock int64
 		}
 		if next.Milestones == nil {
 			next.Milestones = current.Milestones
+		}
+		// Older clients must not remove conditions they cannot display.
+		// An explicit empty group list is how new clients clear the gate.
+		if next.Eligibility == nil {
+			next.Eligibility = current.Eligibility
+		}
+		if next.CountingEligibility == nil {
+			next.CountingEligibility = current.CountingEligibility
 		}
 		switch section {
 		case "checkin":

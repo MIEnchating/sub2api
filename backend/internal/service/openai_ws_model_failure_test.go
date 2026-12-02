@@ -15,6 +15,7 @@ import (
 	coderws "github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 )
 
 const issue907Error = `{"type":"error","status":400,"error":{"type":"invalid_request_error","code":"model_not_found","message":"The 'gpt-5.4' model is not supported when using Codex with a ChatGPT account."}}`
@@ -356,7 +357,13 @@ func TestIssue907NativeWSModelFailure(t *testing.T) {
 			require.Len(t, upstream.writes, wantWrites, "never replay the original prewarm or strip history")
 			actualInput, marshalErr := json.Marshal(upstream.writes[len(upstream.writes)-1]["input"])
 			require.NoError(t, marshalErr)
-			require.JSONEq(t, tc.input, string(actualInput), "the current task history must reach upstream intact")
+			expectedInput := tc.input
+			if input := gjson.Parse(tc.input); !tc.passthrough && input.Type == gjson.String {
+				canonical, err := json.Marshal([]any{map[string]any{"type": "message", "role": "user", "content": input.String()}})
+				require.NoError(t, err)
+				expectedInput = string(canonical)
+			}
+			require.JSONEq(t, expectedInput, string(actualInput), "the current task history must reach upstream intact")
 			upstream.mu.Unlock()
 		})
 	}

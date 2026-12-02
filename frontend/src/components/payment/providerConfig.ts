@@ -70,13 +70,22 @@ export const PROVIDER_SUPPORTED_TYPES: Record<string, string[]> = {
   wxpay: ['wxpay'],
   stripe: ['card', 'alipay', 'wxpay', 'link'],
   airwallex: ['airwallex'],
+  binance_usdt: ['binance_usdt'],
+  binance_pay: ['binance_pay'],
 }
 
 /** Available payment modes for EasyPay providers. */
 export const EASYPAY_PAYMENT_MODES = ['qrcode', 'popup'] as const
 
+export const USDT_NETWORK_OPTIONS: TypeOption[] = [
+  { value: 'BSC', label: 'BNB Smart Chain (BEP20)' },
+  { value: 'TRX', label: 'TRON (TRC20)' },
+  { value: 'ETH', label: 'Ethereum (ERC20)' },
+  { value: 'MATIC', label: 'Polygon' },
+]
+
 /** Fixed display order for user-facing payment methods */
-export const METHOD_ORDER = ['alipay', 'alipay_direct', 'wxpay', 'wxpay_direct', 'stripe', 'airwallex', ...BEPUSDT_TRADE_TYPES.map(method => method.value)] as const
+export const METHOD_ORDER = ['alipay', 'alipay_direct', 'wxpay', 'wxpay_direct', 'stripe', 'airwallex', 'binance_usdt', 'binance_pay', ...BEPUSDT_TRADE_TYPES.map(method => method.value)] as const
 
 export function getDefaultSupportedTypes(providerKey: string): string[] {
   return providerKey === 'bepusdt' ? ['usdt.bep20'] : [...(PROVIDER_SUPPORTED_TYPES[providerKey] || [])]
@@ -164,6 +173,18 @@ export const PROVIDER_CONFIG_FIELDS: Record<string, ConfigFieldDef[]> = {
     { key: 'apiBase', label: '', sensitive: false, hintKey: 'admin.settings.payment.bepusdtApiBaseHint' },
     { key: 'apiToken', label: 'API Token', sensitive: true },
     { key: 'currency', label: '', sensitive: false, defaultValue: 'CNY', hintKey: 'admin.settings.payment.bepusdtCurrencyHint', options: PAYMENT_CURRENCY_OPTIONS.filter(option => ['CNY', 'USD', 'EUR', 'GBP', 'JPY'].includes(option.value)) },
+  ],
+  binance_usdt: [
+    { key: 'apiKey', label: 'API Key', sensitive: true },
+    { key: 'secretKey', label: 'Secret Key', sensitive: true },
+    { key: 'receiverId', label: 'Binance UID', sensitive: false },
+    { key: 'networks', label: '', sensitive: false, defaultValue: USDT_NETWORK_OPTIONS.map(network => network.value).join(','), hintKey: 'admin.settings.payment.usdtNetworksHint' },
+  ],
+  binance_pay: [
+    { key: 'apiKey', label: 'API Key', sensitive: true },
+    { key: 'secretKey', label: 'Secret Key', sensitive: true },
+    { key: 'receiverId', label: 'Binance UID', sensitive: false },
+    { key: 'amountPrefix', label: '', sensitive: false, hintKey: 'admin.settings.payment.binancePrefixHint' },
   ],
   easypay: [
     { key: 'pid', label: 'PID', sensitive: false },

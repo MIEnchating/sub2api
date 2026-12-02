@@ -13,7 +13,6 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/Wei-Shaw/sub2api/internal/pkg/httpclient"
 	"github.com/stretchr/testify/require"
 )
 
@@ -37,7 +36,7 @@ func TestContentModerationGeneralModelIPv6KeepsKeyRouteDuringFallback(t *testing
 		p := &Proxy{ID: id, Protocol: "http", Host: "127.0.0.1", Port: 19877 + i, Username: t.Name(), Status: StatusActive}
 		proxies.proxies[id] = p
 		cfg.KeyIPv6[scopedModerationKeyHash(key, cfg.Engine)] = ContentModerationKeyIPv6{ProxyID: id, Address: "2001:db8::" + strconv.Itoa(i+1)}
-		client, err := httpclient.GetClient(httpclient.Options{ProxyURL: p.URL()})
+		client, err := buildModerationProxyHTTPClient(p.URL())
 		require.NoError(t, err)
 		previous := client.Transport
 		t.Cleanup(func() { client.Transport = previous })

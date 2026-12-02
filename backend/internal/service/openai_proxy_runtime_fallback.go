@@ -211,6 +211,7 @@ func (s *OpenAIGatewayService) doOpenAIProxyAttempt(req *http.Request, account *
 	} else {
 		resp, err = s.httpUpstream.Do(req, target.url, account.ID, account.Mode1EffectiveConcurrency())
 	}
+	recordOpenAIUpstreamReplayability(req)
 	if options, ok := pelicanTestOptionsFromContext(req.Context()); ok && options.nativeOAuthTransport != nil && !IsAstraSourceAcquisition(req.Context()) {
 		// Fail-open ticket admission may still send natively. Check the final
 		// sent request too: fast admission can install a ticket in the adapter.

@@ -531,14 +531,15 @@ func (s *TokenRefreshService) processRefreshContext(parent context.Context) {
 			break
 		}
 		page, err := pager.ListOAuthRefreshCandidatePage(ctx, OAuthRefreshPageOptions{
-			Platforms:            platforms,
-			AfterID:              afterID,
-			Limit:                pageSize,
-			ActiveOnly:           true,
-			IncludeQualityPaused: true,
-			IncludeSetupToken:    true,
-			RequireRefreshToken:  true,
-			ExcludeRetryCooldown: true,
+			Platforms:                      platforms,
+			AfterID:                        afterID,
+			Limit:                          pageSize,
+			ActiveOnly:                     true,
+			IncludeQualityPaused:           true,
+			IncludeSetupToken:              true,
+			RequireRefreshToken:            true,
+			ExcludeRetryCooldown:           true,
+			IncludeRecoverableAuthFailures: true,
 		})
 		if err != nil {
 			slog.Error("token_refresh.list_accounts_failed", "error", err, "after_id", afterID)
@@ -842,6 +843,9 @@ func (s *TokenRefreshService) refreshWithRetryWithRateGate(
 	refreshWindow time.Duration,
 	gate refreshAttemptGate,
 ) error {
+	if openAIRecoverableAuthFailure(account) != nil {
+		return s.refreshRecoverableOpenAIAuth(ctx, account, executor, refreshWindow, gate)
+	}
 	var lastErr error
 	maxRetries := s.maxRetries()
 

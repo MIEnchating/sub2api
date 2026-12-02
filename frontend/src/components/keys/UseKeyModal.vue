@@ -1050,9 +1050,9 @@ model = "${modelToml}"
 review_model = "${modelToml}"
 service_tier = "fast"
 web_search = "live"
-${reasoningEffortLine}disable_response_storage = true
-${codexLocalCatalogToml.value}network_access = "enabled"
-windows_wsl_setup_acknowledged = true
+${reasoningEffortLine}${codexLocalCatalogToml.value}
+[sandbox_workspace_write]
+network_access = true
 
 [model_providers.OpenAI]
 name = "${providerName}"
@@ -1358,7 +1358,6 @@ function generateRoutedCodexFiles(
 model_provider = "sub2api"
 model = "${model}"
 review_model = "${model}"
-disable_response_storage = true
 ${codexLocalCatalogToml.value}
 [model_providers.sub2api]
 name = "${providerName}"

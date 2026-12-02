@@ -91,6 +91,9 @@ func checkSelectedUpstreamAudit(c *gin.Context, ctx context.Context, account *se
 func (s *upstreamAuditState) check(ctx context.Context, account *service.Account) *securityaudit.Decision {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if account != nil && s.legacy != nil && s.legacy.IsAccountExcluded(ctx, account.ID) {
+		return nil
+	}
 	if s.configErr != nil {
 		return upstreamAuditUnavailable(s.log, account, s.configErr)
 	}
@@ -99,6 +102,9 @@ func (s *upstreamAuditState) check(ctx context.Context, account *service.Account
 	}
 	req := s.request.Clone()
 	req.UpstreamAccount, req.UpstreamConfig, req.SkipPrompt = account, s.config, true
+	if account != nil {
+		req.AccountID = account.ID
+	}
 	// Keep the original request frozen; derive audit text only for transport
 	// envelopes not understood by the legacy prompt extractor. Prompt audit
 	// still receives the untouched ingress request at its existing stage.
@@ -121,7 +127,7 @@ func (s *upstreamAuditState) check(ctx context.Context, account *service.Account
 		req.Body = []byte(gjson.GetBytes(req.Body, "response").Raw)
 	}
 	input := service.ContentModerationCheckInput{
-		RequestID: req.RequestID, UserID: req.UserID, UserEmail: req.UserEmail,
+		RequestID: req.RequestID, AccountID: req.AccountID, UserID: req.UserID, UserEmail: req.UserEmail,
 		APIKeyID: req.APIKeyID, APIKeyName: req.APIKeyName, GroupID: req.GroupID, GroupName: req.GroupName,
 		Endpoint: req.Endpoint, Provider: req.Provider, Model: req.Model, Protocol: req.Protocol, Body: req.Body,
 		UpstreamAccount: account, UpstreamConfig: s.config,

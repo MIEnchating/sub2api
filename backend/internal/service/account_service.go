@@ -29,10 +29,11 @@ type OAuthRefreshPageOptions struct {
 	ActiveOnly bool
 	// IncludeQualityPaused keeps credentials alive while quality protection
 	// blocks gateway traffic; it never changes scheduling eligibility.
-	IncludeQualityPaused bool
-	IncludeSetupToken    bool
-	RequireRefreshToken  bool
-	ExcludeRetryCooldown bool
+	IncludeQualityPaused           bool
+	IncludeSetupToken              bool
+	RequireRefreshToken            bool
+	ExcludeRetryCooldown           bool
+	IncludeRecoverableAuthFailures bool
 }
 
 // OAuthRefreshCandidatePage keeps cursor metadata from the raw SQL ID page.

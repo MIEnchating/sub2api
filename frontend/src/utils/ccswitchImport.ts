@@ -115,6 +115,10 @@ export function buildCcSwitchImportDeeplink(input: CcSwitchImportDeeplinkInput):
     // Embed TOML rather than a query parameter: service_tier is a root setting.
     // CC Switch v4.0.25 still drops this field from imported TOML; its
     // deeplink/codex_link.rs whitelist uses ROW_TOP_FIELDS + CODEX_EXCLUSIVE_TOP.
+    // Authenticate with the provider's own bearer token. requires_openai_auth makes
+    // Codex take credentials from its OpenAI login store: a ChatGPT login sends a
+    // ChatGPT token, and a missing stored key skips the model_catalog_url fetch,
+    // leaving the model picker empty. CC Switch refills this value with apiKey.
     const model = escapeTomlBasicString(config.model ?? OPENAI_CODEX_MODEL)
     const websocketConfig = input.platform === 'openai' ? 'supports_websockets = true\n' : ''
     const toml = `model_provider = "sub2api"

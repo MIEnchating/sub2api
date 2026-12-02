@@ -7685,6 +7685,7 @@
 
         <!-- Tab: Features (功能开关) -->
         <div v-show="activeTab === 'features'" class="space-y-6">
+          <ErrorRequestSettings v-model="form.error_requests_balance_mode" :user-id="authStore.user?.id" />
         <SmartOpsSidebarSettings v-model="form.smart_ops_hidden_menu_items" />
         <div class="card" data-testid="api-key-multi-group-settings">
           <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
@@ -9892,6 +9893,7 @@ import { useAppStore, useAuthStore } from "@/stores";
 import { formatBalanceRechargeMultiplier } from "@/utils/rechargeBonus";
 import { useAdminSettingsStore } from "@/stores/adminSettings";
 import SmartOpsSidebarSettings from "@/components/settings/SmartOpsSidebarSettings.vue";
+import ErrorRequestSettings from '@/components/settings/ErrorRequestSettings.vue';
 import NewFeatureBadge from "@/components/common/NewFeatureBadge.vue";
 import { NEW_FEATURE_NOTICES } from "@/constants/newFeatureNotices";
 import { DEFAULT_SMART_OPS_HIDDEN_MENU_ITEMS } from "@/constants/smartOpsMenu";
@@ -11015,6 +11017,7 @@ const form = reactive<SettingsForm>({
   // Affiliate (邀请返利) feature switch
   affiliate_enabled: false,
   // Allow user view error requests
+  error_requests_balance_mode: 'hide' as 'hide' | 'collapse',
   allow_user_view_error_requests: false,
   // 使用详情中长上下文计费 x2 徽标展示（默认开启）
   usage_show_long_context_badge: true,
@@ -12889,6 +12892,7 @@ async function saveSettings() {
       },
       // Affiliate (邀请返利) feature switch
       affiliate_enabled: form.affiliate_enabled,
+      error_requests_balance_mode: form.error_requests_balance_mode,
       allow_user_view_error_requests: form.allow_user_view_error_requests,
       usage_show_long_context_badge: form.usage_show_long_context_badge,
       usage_show_cache_rate: form.usage_show_cache_rate,
@@ -13709,6 +13713,7 @@ const allPaymentTypes = computed(() => [
   { value: "wxpay", label: t("payment.methods.wxpay") },
   { value: "stripe", label: t("payment.methods.stripe") },
   { value: "airwallex", label: t("payment.methods.airwallex") },
+  { value: "binance_usdt", label: t("payment.methods.binance_usdt") },
 ]);
 
 function isPaymentTypeEnabled(type: string): boolean {
@@ -13716,7 +13721,7 @@ function isPaymentTypeEnabled(type: string): boolean {
 }
 
 const hasAnyPaymentTypeEnabled = computed(
-  () => form.payment_enabled_types.length > 0,
+  () => allPaymentTypes.value.some((type) => form.payment_enabled_types.includes(type.value)),
 );
 
 function togglePaymentType(type: string) {
@@ -13769,11 +13774,15 @@ const providerKeyOptions = computed(() => [
   { value: "wxpay", label: t("admin.settings.payment.providerWxpay") },
   { value: "stripe", label: t("admin.settings.payment.providerStripe") },
   { value: "airwallex", label: t("admin.settings.payment.providerAirwallex") },
+  { value: "binance_usdt", label: t("payment.methods.binance_usdt") },
+  { value: "binance_pay", label: t("payment.methods.binance_pay") },
 ]);
 
 const enabledProviderKeyOptions = computed(() => {
   const enabled = form.payment_enabled_types;
-  return providerKeyOptions.value.filter((opt) => enabled.includes(opt.value));
+  return providerKeyOptions.value.filter(
+    (opt) => opt.value !== "binance_pay" && enabled.includes(opt.value),
+  );
 });
 
 const loadBalanceOptions = computed(() => [

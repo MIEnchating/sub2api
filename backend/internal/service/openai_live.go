@@ -258,6 +258,12 @@ func (s *OpenAIGatewayService) CreateLiveCall(
 		}
 
 		account := selection.Account
+		if modErr := checkAccountModerationHook(ctx, account.ID); modErr != nil {
+			if selection.ReleaseFunc != nil {
+				selection.ReleaseFunc()
+			}
+			return nil, modErr
+		}
 		if _, alreadyFailed := excluded[account.ID]; alreadyFailed {
 			selection.ReleaseFunc()
 			return nil, ErrStrictFailoverUnconfirmed

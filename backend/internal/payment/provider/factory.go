@@ -17,6 +17,10 @@ func CreateProvider(providerKey string, instanceID string, config map[string]str
 			return nil, fmt.Errorf("invalid bepusdt mode")
 		}
 		return NewBEpusdt(instanceID, config)
+	case payment.TypeBinanceUSDT:
+		return NewBinanceUSDT(instanceID, config)
+	case payment.TypeBinancePay:
+		return NewBinancePay(instanceID, config)
 	case payment.TypeEasyPay:
 		return NewEasyPay(instanceID, config)
 	case payment.TypeAlipay:

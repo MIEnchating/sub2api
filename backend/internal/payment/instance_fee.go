@@ -40,6 +40,14 @@ func WithInstanceQuote(ctx context.Context, subtype string, quote func(*dbent.Pa
 	return context.WithValue(ctx, instanceQuoteContextKey, instanceQuoteContext{subtype: subtype, quote: quote})
 }
 
+// QuoteInstance uses the same per-instance quote for routed and explicitly selected providers.
+func QuoteInstance(ctx context.Context, inst *dbent.PaymentProviderInstance) (*InstanceQuote, error) {
+	if quote := quoteContext(ctx).quote; quote != nil {
+		return quote(inst)
+	}
+	return nil, nil
+}
+
 func quoteContext(ctx context.Context) instanceQuoteContext {
 	value, _ := ctx.Value(instanceQuoteContextKey).(instanceQuoteContext)
 	return value

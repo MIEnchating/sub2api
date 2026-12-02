@@ -121,10 +121,12 @@ func (s *GeminiMessagesCompatService) GetTokenProvider() *GeminiTokenProvider {
 }
 
 func (s *GeminiMessagesCompatService) SelectAccountForModel(ctx context.Context, groupID *int64, sessionHash string, requestedModel string) (*Account, error) {
+	ctx = withSelectionGroupScope(ctx, groupID)
 	return s.SelectAccountForModelWithExclusions(ctx, groupID, sessionHash, requestedModel, nil)
 }
 
 func (s *GeminiMessagesCompatService) SelectAccountForModelWithExclusions(ctx context.Context, groupID *int64, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}) (result *Account, selectionErr error) {
+	ctx = withSelectionGroupScope(ctx, groupID)
 	defer func() { selectionErr = strictFailoverSelectionError(ctx, selectionErr) }()
 	ctx = withRequestedRoutingModel(ctx, requestedModel)
 	// Resolve the group once for both platform selection and strict tiers.
@@ -171,7 +173,7 @@ func (s *GeminiMessagesCompatService) SelectAccountForModelWithExclusions(ctx co
 	}
 	// 强制平台模式下，分组中找不到账户时回退查询全部
 	_, primaryOnly := primaryOnlyGroupFromContext(ctx)
-	if len(accounts) == 0 && groupID != nil && hasForcePlatform && !primaryOnly && strictFailoverStateFrom(ctx) == nil {
+	if len(accounts) == 0 && groupID != nil && hasForcePlatform && !s.cfg.SimpleModeGroupIsolationEnabled() && !primaryOnly && strictFailoverStateFrom(ctx) == nil {
 		accounts, err = s.listSchedulableAccountsOnce(ctx, nil, platform, hasForcePlatform)
 		if err != nil {
 			return nil, fmt.Errorf("query accounts failed: %w", err)
@@ -198,7 +200,7 @@ func (s *GeminiMessagesCompatService) SelectAccountForModelWithExclusions(ctx co
 		_ = s.cache.SetSessionAccountID(ctx, derefGroupID(groupID), cacheKey, selected.ID, geminiStickySessionTTL)
 	}
 
-	return s.hydrateSelectedAccount(ctx, selected)
+	return s.hydrateSelectedAccount(withSelectionGroupScope(ctx, groupID), selected)
 }
 
 // resolvePlatformAndSchedulingMode 解析目标平台和调度模式。
@@ -255,7 +257,7 @@ func (s *GeminiMessagesCompatService) tryStickySessionHit(
 
 	// 检查账号是否需要清理粘性会话
 	// Check if sticky session should be cleared
-	if shouldClearStickySessionWithContext(ctx, account, requestedModel) {
+	if shouldClearStickySessionWithContext(ctx, account, requestedModel) || (s.cfg.SimpleModeGroupIsolationEnabled() && !account.matchesSchedulingGroup(groupID)) {
 		_ = s.cache.DeleteSessionAccountID(ctx, derefGroupID(groupID), cacheKey)
 		return nil
 	}
@@ -470,6 +472,9 @@ func (s *GeminiMessagesCompatService) hydrateSelectedAccount(ctx context.Context
 	if !accountAllowedByAPIKeyGroup(ctx, hydrated) {
 		return nil, ErrAPIKeyPrimaryGroupRequired
 	}
+	if s.cfg.SimpleModeGroupIsolationEnabled() && !hydrated.matchesSchedulingGroup(selectionGroupScope(ctx)) {
+		return nil, ErrNoAvailableAccounts
+	}
 	if hydrated.IsUpstreamBillingRateLimited() {
 		return nil, ErrNoAvailableAccounts
 	}
@@ -477,6 +482,7 @@ func (s *GeminiMessagesCompatService) hydrateSelectedAccount(ctx context.Context
 }
 
 func (s *GeminiMessagesCompatService) listSchedulableAccountsOnce(ctx context.Context, groupID *int64, platform string, hasForcePlatform bool) (accountsResult []Account, resultErr error) {
+	ctx = withSelectionGroupScope(ctx, groupID)
 	if primaryID, constrained := primaryOnlyGroupFromContext(ctx); constrained {
 		if groupID != nil && *groupID != primaryID {
 			return nil, ErrAPIKeyPrimaryGroupRequired
@@ -505,10 +511,10 @@ func (s *GeminiMessagesCompatService) listSchedulableAccountsOnce(ctx context.Co
 	var accounts []Account
 	var err error
 	switch {
-	case groupID != nil:
-		accounts, err = s.accountRepo.ListSchedulableByGroupIDAndPlatforms(ctx, *groupID, queryPlatforms)
 	case simpleModeAccountScope(ctx, s.cfg):
 		accounts, err = s.accountRepo.ListSchedulableByPlatforms(ctx, queryPlatforms)
+	case groupID != nil:
+		accounts, err = s.accountRepo.ListSchedulableByGroupIDAndPlatforms(ctx, *groupID, queryPlatforms)
 	default:
 		accounts, err = s.accountRepo.ListSchedulableUngroupedByPlatforms(ctx, queryPlatforms)
 	}
@@ -540,6 +546,7 @@ func (s *GeminiMessagesCompatService) validateUpstreamBaseURL(raw string) (strin
 // AntigravityGeminiModelIDs returns the effective Gemini mappings of schedulable
 // Antigravity accounts. Mixed routes must additionally respect the account opt-in.
 func (s *GeminiMessagesCompatService) AntigravityGeminiModelIDs(ctx context.Context, groupID *int64, requireMixed bool) ([]string, error) {
+	ctx = withSelectionGroupScope(ctx, groupID)
 	accounts, err := s.listSchedulableAccountsOnce(ctx, groupID, PlatformAntigravity, false)
 	if err != nil {
 		return nil, err
@@ -565,6 +572,7 @@ func (s *GeminiMessagesCompatService) AntigravityGeminiModelIDs(ctx context.Cont
 
 // HasAntigravityAccounts 检查是否有可用的 antigravity 账户
 func (s *GeminiMessagesCompatService) HasAntigravityAccounts(ctx context.Context, groupID *int64) (bool, error) {
+	ctx = withSelectionGroupScope(ctx, groupID)
 	accounts, err := s.listSchedulableAccountsOnce(ctx, groupID, PlatformAntigravity, false)
 	if err != nil {
 		return false, err
@@ -4260,6 +4268,23 @@ func cleanToolSchema(schema any) any {
 	return cleanToolSchemaNode(schema, true)
 }
 
+// vertexSchemaFields 是 Vertex AI v1 Schema 类型的字段，其它关键字会被上游以 400 拒收
+// （如 Unknown name "propertyNames"），见 https://docs.cloud.google.com/vertex-ai/docs/reference/rest/v1/Schema
+var vertexSchemaFields = map[string]bool{
+	"type": true, "format": true, "title": true, "description": true, "nullable": true, "default": true,
+	"items": true, "minItems": true, "maxItems": true, "enum": true, "properties": true, "propertyOrdering": true,
+	"required": true, "minProperties": true, "maxProperties": true, "minimum": true, "maximum": true,
+	"minLength": true, "maxLength": true, "pattern": true, "example": true, "anyOf": true,
+	"additionalProperties": true, "ref": true, "defs": true,
+}
+
+// vertexSchemaFormats 是同一参考页按类型列出的 format 取值。
+var vertexSchemaFormats = map[string]map[string]bool{
+	"STRING":  {"email": true, "byte": true, "date": true, "date-time": true, "password": true, "enum": true},
+	"NUMBER":  {"float": true, "double": true},
+	"INTEGER": {"int32": true, "int64": true},
+}
+
 func cleanToolSchemaNode(schema any, schemaNode bool) any {
 	if schema == nil {
 		return nil
@@ -4276,6 +4301,7 @@ func cleanToolSchemaNode(schema any, schemaNode bool) any {
 		}
 
 		cleaned := make(map[string]any)
+		dropped := make(map[string]any)
 		for key, value := range v {
 			// 跳过不支持的字段
 			if key == "$schema" || key == "$id" || key == "$ref" ||
@@ -4285,9 +4311,22 @@ func cleanToolSchemaNode(schema any, schemaNode bool) any {
 				key == "deprecated" || key == "examples" {
 				continue
 			}
+			// const 在下方折算为 enum。
+			if key == "const" {
+				continue
+			}
+			if key == "oneOf" {
+				if _, hasAnyOf := v["anyOf"]; !hasAnyOf {
+					key = "anyOf"
+				}
+			}
+			if !vertexSchemaFields[key] {
+				dropped[key] = value
+				continue
+			}
 
 			switch key {
-			case "properties", "dependentSchemas":
+			case "properties", "defs":
 				if propertySchemas, ok := value.(map[string]any); ok {
 					cleanedProperties := make(map[string]any, len(propertySchemas))
 					for propertyName, propertySchema := range propertySchemas {
@@ -4297,24 +4336,9 @@ func cleanToolSchemaNode(schema any, schemaNode bool) any {
 				} else {
 					cleaned[key] = cleanToolSchemaNode(value, false)
 				}
-			case "items", "contains", "propertyNames", "if", "then", "else", "not", "contentSchema",
-				"additionalItems", "unevaluatedItems", "unevaluatedProperties":
+			case "items":
 				cleaned[key] = cleanToolSchemaNode(value, true)
-			case "dependencies":
-				if dependencies, ok := value.(map[string]any); ok {
-					cleanedDependencies := make(map[string]any, len(dependencies))
-					for propertyName, dependency := range dependencies {
-						if dependencySchema, ok := dependency.(map[string]any); ok {
-							cleanedDependencies[propertyName] = cleanToolSchemaNode(dependencySchema, true)
-						} else {
-							cleanedDependencies[propertyName] = cleanToolSchemaNode(dependency, false)
-						}
-					}
-					cleaned[key] = cleanedDependencies
-				} else {
-					cleaned[key] = cleanToolSchemaNode(value, false)
-				}
-			case "anyOf", "allOf", "oneOf", "prefixItems":
+			case "anyOf":
 				if schemas, ok := value.([]any); ok {
 					cleanedSchemas := make([]any, len(schemas))
 					for i, childSchema := range schemas {
@@ -4379,6 +4403,14 @@ func cleanToolSchemaNode(schema any, schemaNode bool) any {
 				}
 			}
 		}
+		if format, ok := cleaned["format"].(string); ok {
+			typeName, _ := cleaned["type"].(string)
+			if !vertexSchemaFormats[typeName][format] {
+				dropped["format"] = format
+				delete(cleaned, "format")
+			}
+		}
+		appendDroppedSchemaConstraints(cleaned, dropped)
 		return cleaned
 	case []any:
 		cleaned := make([]any, len(v))
@@ -4389,6 +4421,38 @@ func cleanToolSchemaNode(schema any, schemaNode bool) any {
 	default:
 		return v
 	}
+}
+
+// appendDroppedSchemaConstraints 把删掉的关键字以提示写进 description 末尾，模型仍能读到这些约束。
+// 按关键字排序，同一份 schema 每次得到相同的请求体。
+func appendDroppedSchemaConstraints(schema map[string]any, dropped map[string]any) {
+	keys := make([]string, 0, len(dropped))
+	for key := range dropped {
+		if !strings.HasPrefix(key, "$") {
+			keys = append(keys, key)
+		}
+	}
+	if len(keys) == 0 {
+		return
+	}
+	sort.Strings(keys)
+	hints := make([]string, 0, len(keys))
+	for _, key := range keys {
+		value, isString := dropped[key].(string)
+		if !isString {
+			encoded, err := json.Marshal(dropped[key])
+			if err != nil {
+				continue
+			}
+			value = string(encoded)
+		}
+		hints = append(hints, key+": "+value)
+	}
+	hint := "[Constraint: " + strings.Join(hints, ", ") + "]"
+	if description, _ := schema["description"].(string); strings.TrimSpace(description) != "" {
+		hint = description + " " + hint
+	}
+	schema["description"] = hint
 }
 
 func normalizeGeminiEnum(values []any) ([]any, bool) {

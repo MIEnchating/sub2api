@@ -131,6 +131,9 @@ func (h *PaymentHandler) RetryFulfillment(c *gin.Context) {
 }
 
 type AdminPaymentOrderResult struct {
+	BinancePay *service.BinancePaymentDetails `json:"binance_pay,omitempty"`
+
+	USDT                *service.USDTOrderDetails     `json:"usdt,omitempty"`
 	Coupon              *service.PaymentCouponSummary `json:"coupon,omitempty"`
 	ID                  int64                         `json:"id"`
 	UserID              int64                         `json:"user_id"`
@@ -191,6 +194,8 @@ func sanitizeAdminPaymentOrderForResponse(order *dbent.PaymentOrder) *AdminPayme
 		return nil
 	}
 	return &AdminPaymentOrderResult{
+		BinancePay:          service.PaymentOrderBinanceDetails(order),
+		USDT:                service.PaymentOrderUSDTDetails(order),
 		Coupon:              service.PaymentOrderCoupon(order),
 		ID:                  order.ID,
 		UserID:              order.UserID,

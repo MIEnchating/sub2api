@@ -326,6 +326,7 @@ func (s *SettingService) InitializeDefaultSettings(ctx context.Context) error {
 		SettingKeyOpenAIAdvancedSchedulerWeightPreviousResponse:      "",
 		SettingKeyOpenAIAdvancedSchedulerWeightSessionSticky:         "",
 
+		SettingKeyErrorRequestsBalanceMode:   "hide",
 		SettingKeyAllowUserViewErrorRequests: "false",
 		SettingKeyExcelBPSImageMode:          ExcelBPSImageModeNative,
 		SettingKeyExcelBPSImageRelayEnabled:  "true",
@@ -1166,6 +1167,7 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 		}
 	}
 
+	result.ErrorRequestsBalanceMode = NormalizeErrorRequestsBalanceMode(settings[SettingKeyErrorRequestsBalanceMode])
 	result.AllowUserViewErrorRequests = settings[SettingKeyAllowUserViewErrorRequests] == "true"                       // default false
 	result.UsageShowLongContextBadge = settings[SettingKeyUsageShowLongContextBadge] != "false"                        // 默认开启
 	result.UsageShowCacheRate = settings[SettingKeyUsageShowCacheRate] != "false"                                      // 默认开启

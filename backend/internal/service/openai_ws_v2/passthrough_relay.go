@@ -106,6 +106,7 @@ type RelayExit struct {
 }
 
 type RelayOptions struct {
+	BufferInitialRateLimits         bool
 	BeforeWriteUpstream             func(msgType coderws.MessageType, payload []byte) error
 	WriteTimeout                    time.Duration
 	IdleTimeout                     time.Duration
@@ -386,6 +387,7 @@ func Relay(
 			markActivity,
 			onTrace,
 			exitCh,
+			options.BufferInitialRateLimits,
 		)
 	}()
 	go runIdleWatchdog(relayCtx, nowFn, options.IdleTimeout, &lastActivity, onTrace, exitCh)
@@ -633,9 +635,12 @@ func runUpstreamToClient(
 	markActivity func(),
 	onTrace func(event RelayTraceEvent),
 	exitCh chan<- relayExitSignal,
+	bufferInitialRateLimits ...bool,
 ) {
 	wroteDownstream := false
 	frameNow := upstreamFrameClock(upstreamConn, nowFn)
+	var pendingRateLimits [][]byte
+	pendingRateLimitBytes := 0
 	for {
 		msgType, payload, err := upstreamConn.ReadFrame(ctx)
 		if err != nil {
@@ -693,6 +698,31 @@ func runUpstreamToClient(
 				return
 			}
 		}
+		if len(bufferInitialRateLimits) > 0 && bufferInitialRateLimits[0] && msgType == coderws.MessageText &&
+			turnWroteDownstream != nil && !turnWroteDownstream.Load() &&
+			gjson.GetBytes(payload, "type").String() == "codex.rate_limits" &&
+			len(pendingRateLimits) < 16 && len(payload) <= 64*1024-pendingRateLimitBytes {
+			pendingRateLimits = append(pendingRateLimits, append([]byte(nil), payload...))
+			pendingRateLimitBytes += len(payload)
+			continue
+		}
+		// The rejection callback above can discard provisional controls. Once
+		// delivery proceeds, flush them in order and close the replay window.
+		for _, control := range pendingRateLimits {
+			if err := writeClient(coderws.MessageText, control); err != nil {
+				exitCh <- relayExitSignal{stage: "write_client", err: err, wroteDownstream: true}
+				return
+			}
+			wroteDownstream = true
+			if turnWroteDownstream != nil {
+				turnWroteDownstream.Store(true)
+			}
+			if forwardedFrames != nil {
+				forwardedFrames.Add(1)
+			}
+		}
+		pendingRateLimits = nil
+		pendingRateLimitBytes = 0
 		observedEvent := observedUpstreamEvent{}
 		switch msgType {
 		case coderws.MessageText:

@@ -76,19 +76,7 @@
             <p v-if="check.error" class="mt-1 break-words">{{ check.error }}</p>
           </div>
         </section>
-        <section class="space-y-3 border-t border-gray-200 pt-5 dark:border-dark-600">
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <h3 class="font-medium">{{ t(`${prefix}.rates`) }}</h3><BaseButton type="button" class="btn-secondary" :disabled="busy" @click="run(bepusdtAPI.syncRates)">{{ t(`${prefix}.syncRates`) }}</BaseButton>
-          </div>
-          <p class="text-xs text-gray-500">{{ t(`${prefix}.ratesHint`) }}</p>
-          <div class="grid gap-2 sm:grid-cols-3"><p v-for="rate in latestRates" :key="`${rate.crypto}:${rate.fiat}`" class="text-sm">1 {{ rate.crypto }} = {{ rate.rate }} {{ rate.fiat }}</p></div>
-          <div class="flex flex-wrap items-end gap-3">
-            <div><label class="input-label">{{ t(`${prefix}.coin`) }}</label><FormSelect v-model="rateForm.crypto"><option v-for="coin in ['USDT', 'USDC', 'TRX', 'ETH', 'BNB', 'GRAM']" :key="coin">{{ coin }}</option></FormSelect></div>
-            <div><label class="input-label">{{ t(`${prefix}.fiat`) }}</label><FormSelect v-model="rateForm.fiat"><option v-for="fiat in ['CNY', 'USD', 'EUR', 'GBP', 'JPY']" :key="fiat">{{ fiat }}</option></FormSelect></div>
-            <div><label class="input-label">{{ t(`${prefix}.manualRate`) }}</label><FormInput v-model="rateForm.rate" type="number" min="0" step="any" /></div>
-            <BaseButton type="button" class="btn-secondary" :disabled="busy || Number(rateForm.rate) <= 0" @click="run(() => bepusdtAPI.saveRate(rateForm.fiat, rateForm.crypto, rateForm.rate))">{{ t('common.save') }}</BaseButton>
-          </div>
-        </section>
+        <CryptoRateSettings :policies="ratePolicies" :busy="busy" :user-id="userId" @save="saveRatePolicy" @sync="run(bepusdtAPI.syncRates)" />
       </template>
     </div>
   </details>
@@ -100,8 +88,10 @@ import FormInput from '@/components/common/FormInput.vue'
 import FormSelect from '@/components/common/FormSelect.vue'
 import { computed, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { bepusdtAPI, type CollectionConfig, type CryptoWallet, type CryptoRate } from '@/api/admin/bepusdt'
+import { bepusdtAPI, type CollectionConfig, type CryptoWallet, type CryptoRatePolicy, type CryptoRatePolicyView } from '@/api/admin/bepusdt'
+import CryptoRateSettings from './CryptoRateSettings.vue'
 import { BEPUSDT_TRADE_TYPES } from './providerConfig'
+defineProps<{ userId?: number }>()
 const { t } = useI18n()
 const prefix = 'admin.settings.payment'
 const loaded = ref(false)
@@ -110,24 +100,19 @@ const error = ref('')
 const settings = reactive<Record<string, string>>({})
 const secretConfigured = ref<Record<string, boolean>>({})
 const wallets = ref<CryptoWallet[]>([])
-const rates = ref<CryptoRate[]>([])
+const ratePolicies = ref<CryptoRatePolicyView[]>([])
 const stats = ref<CollectionConfig['stats']>({})
 const nodeChecks = ref<NonNullable<CollectionConfig['node_checks']>>({})
 const deleteTarget = ref<number | null>(null)
 const emptyWallet = (): CryptoWallet => ({ id: 0, name: '', address: '', trade_type: 'usdt.bep20', status: 1, remark: '' })
 const walletForm = reactive(emptyWallet())
 const walletEnabled = computed({ get: () => walletForm.status === 1, set: (value: boolean) => { walletForm.status = value ? 1 : 0 } })
-const rateForm = reactive({ fiat: 'CNY', crypto: 'USDT', rate: '' })
 const nodes = [
   { key: 'rpc_endpoint_tron', label: 'Tron gRPC' },
   ...[['ethereum', 'Ethereum'], ['bsc', 'BSC'], ['polygon', 'Polygon'], ['solana', 'Solana'], ['aptos', 'Aptos'], ['arbitrum', 'Arbitrum'], ['xlayer', 'X-Layer'], ['base', 'Base'], ['plasma', 'Plasma']].map(([key, label]) => ({ key: `rpc_endpoint_${key}`, label: `${label} RPC` })),
   { key: 'rpc_global_config_url_ton', label: 'TON Global Config' },
 ]
 const secrets = [{ key: 'rpc_endpoint_tron_grid_api_key', label: 'TronGrid API Key' }, { key: 'rate_sync_coingecko_api_key', label: 'CoinGecko API Key' }]
-const latestRates = computed(() => {
-  const seen = new Set<string>()
-  return rates.value.filter(rate => { const key = `${rate.crypto}:${rate.fiat}`; if (seen.has(key)) return false; seen.add(key); return true })
-})
 function networkName(value: string) { return BEPUSDT_TRADE_TYPES.find(network => network.value === value)?.label || value }
 function resetWallet() { Object.assign(walletForm, emptyWallet()) }
 function editWallet(wallet: CryptoWallet) { Object.assign(walletForm, wallet) }
@@ -137,7 +122,7 @@ async function load() {
   Object.assign(settings, data.settings)
   secretConfigured.value = data.secret_configured
   wallets.value = data.wallets || []
-  rates.value = data.rates || []
+  ratePolicies.value = data.rate_policies || []
   stats.value = data.stats || {}
   nodeChecks.value = data.node_checks || {}
   loaded.value = true
@@ -155,9 +140,14 @@ async function run(action?: () => Promise<unknown>) {
   busy.value = true
   error.value = ''
   try { if (action) await action(); await load(); deleteTarget.value = null }
-  catch (cause) { error.value = (cause as { message?: string }).message || t(`${prefix}.collectionError`) }
+  catch (cause) {
+    error.value = (cause as { message?: string }).message || t(`${prefix}.collectionError`)
+    // A partial source sync can still have updated other pairs.
+    try { await load() } catch { /* Keep the original operation error visible. */ }
+  }
   finally { busy.value = false }
 }
+async function saveRatePolicy(policy: CryptoRatePolicy) { await run(() => bepusdtAPI.saveRatePolicy(policy)) }
 async function saveWallet() { await run(() => bepusdtAPI.saveWallet({ ...walletForm })); if (!error.value) resetWallet() }
 function onToggle(event: Event) { if ((event.target as HTMLDetailsElement).open && !loaded.value) void run() }
 </script>

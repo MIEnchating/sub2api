@@ -3,6 +3,7 @@ import { parse } from 'vue/compiler-sfc'
 import source from '@/views/admin/SettingsView.vue?raw'
 import smartOpsSource from '@/components/settings/SmartOpsSidebarSettings.vue?raw'
 import bpsImageSource from '@/components/admin/settings/ExcelBPSImageSettings.vue?raw'
+import errorSettingsSource from '@/components/settings/ErrorRequestSettings.vue?raw'
 import { SETTINGS_SECTIONS, settingsLocation } from '../settingsLocation'
 
 describe('settings navigation locations', () => {
@@ -13,6 +14,7 @@ describe('settings navigation locations', () => {
     const sectionSources: Record<string, string> = {
       SmartOpsSidebarSettings: smartOpsSource,
       ExcelBPSImageSettings: bpsImageSource,
+      ErrorRequestSettings: errorSettingsSource,
     }
     function visit(node: Node, tab = '') {
       if (node.type !== 1) return
@@ -37,6 +39,7 @@ describe('settings navigation locations', () => {
 
   it('validates locations and prefers the target card tab over a conflicting query', () => {
     expect(settingsLocation('security', '#settings-section-features-risk-control').tab).toBe('features')
+    expect(settingsLocation('security', '#settings-section-error-requests')).toEqual({ tab: 'features', anchor: 'settings-section-error-requests', linked: true })
     expect(settingsLocation(['features'], '#unknown')).toEqual({ tab: 'general', anchor: undefined, linked: false })
     expect(settingsLocation('email', '')).toEqual({ tab: 'email', anchor: undefined, linked: true })
   })

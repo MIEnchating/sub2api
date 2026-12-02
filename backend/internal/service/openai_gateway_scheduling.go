@@ -245,6 +245,7 @@ func resolveOpenAIUpstreamOriginator(c *gin.Context, isOfficialClient bool) stri
 
 // BindStickySession sets session -> account binding with standard TTL.
 func (s *OpenAIGatewayService) BindStickySession(ctx context.Context, groupID *int64, sessionHash string, accountID int64) error {
+	ctx = withSelectionGroupScope(ctx, groupID)
 	if sessionHash == "" || accountID <= 0 {
 		return nil
 	}
@@ -260,17 +261,20 @@ func (s *OpenAIGatewayService) BindStickySession(ctx context.Context, groupID *i
 
 // SelectAccount selects an OpenAI account with sticky session support
 func (s *OpenAIGatewayService) SelectAccount(ctx context.Context, groupID *int64, sessionHash string) (*Account, error) {
+	ctx = withSelectionGroupScope(ctx, groupID)
 	return s.SelectAccountForModel(ctx, groupID, sessionHash, "")
 }
 
 // SelectAccountForModel selects an account supporting the requested model
 func (s *OpenAIGatewayService) SelectAccountForModel(ctx context.Context, groupID *int64, sessionHash string, requestedModel string) (*Account, error) {
+	ctx = withSelectionGroupScope(ctx, groupID)
 	return s.SelectAccountForModelWithExclusions(ctx, groupID, sessionHash, requestedModel, nil)
 }
 
 // SelectAccountForModelWithExclusions selects an account supporting the requested model while excluding specified accounts.
 // SelectAccountForModelWithExclusions 选择支持指定模型的账号，同时排除指定的账号。
 func (s *OpenAIGatewayService) SelectAccountForModelWithExclusions(ctx context.Context, groupID *int64, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}) (*Account, error) {
+	ctx = withSelectionGroupScope(ctx, groupID)
 	groupID = riskRoutingGroupID(ctx, groupID)
 	ctx = s.withOpenAIQuotaAutoPauseContext(ctx)
 	platform := riskRoutingPlatform(ctx, PlatformOpenAI)
@@ -285,6 +289,7 @@ func (s *OpenAIGatewayService) SelectAccountForModelWithExclusions(ctx context.C
 }
 
 func (s *OpenAIGatewayService) SelectAccountForModelCatalog(ctx context.Context, groupID *int64, excludedIDs map[int64]struct{}) (*Account, error) {
+	ctx = withSelectionGroupScope(ctx, groupID)
 	return s.SelectAccountForModelWithExclusions(withoutPerformanceTrials(ctx), groupID, "", "", excludedIDs)
 }
 
@@ -973,6 +978,7 @@ func resolveOpenAIErrorSchedulingModel(billingModel, upstreamModel string) strin
 }
 
 func (s *OpenAIGatewayService) selectAccountForModelWithExclusions(ctx context.Context, groupID *int64, platform string, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}, requireCompact bool, stickyAccountID int64, requiredCapability OpenAIEndpointCapability, preferLowUpstreamRate bool) (*Account, error) {
+	ctx = withSelectionGroupScope(ctx, groupID)
 	account, _, err := s.selectAccountForModelWithExclusionsStickyHit(ctx, groupID, platform, sessionHash, requestedModel, excludedIDs, requireCompact, stickyAccountID, requiredCapability, preferLowUpstreamRate)
 	return account, err
 }
@@ -980,6 +986,7 @@ func (s *OpenAIGatewayService) selectAccountForModelWithExclusions(ctx context.C
 // selectAccountForModelWithExclusionsStickyHit 与 selectAccountForModelWithExclusions 相同，
 // 另返回账号是否来自粘性会话命中。
 func (s *OpenAIGatewayService) selectAccountForModelWithExclusionsStickyHit(ctx context.Context, groupID *int64, platform string, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}, requireCompact bool, stickyAccountID int64, requiredCapability OpenAIEndpointCapability, preferLowUpstreamRate bool) (selected *Account, sticky bool, selectionErr error) {
+	ctx = withSelectionGroupScope(ctx, groupID)
 	ctx = s.withOAuth429Routing(withRequestedRoutingModel(ctx, requestedModel), requestedModel, requireCompact)
 	if strictFailoverStateFrom(ctx) == nil {
 		var err error
@@ -1030,7 +1037,7 @@ func (s *OpenAIGatewayService) selectAccountForModelWithExclusionsStickyHit(ctx 
 		return nil, false, noAvailableOpenAISelectionError(requestedModel, compactBlocked, filterStats.summary(""))
 	}
 
-	hydrated, err := s.hydrateSelectedAccount(ctx, selected)
+	hydrated, err := s.hydrateSelectedAccount(withSelectionGroupScope(ctx, groupID), selected)
 	if err != nil {
 		return nil, false, err
 	}
@@ -1051,6 +1058,7 @@ func (s *OpenAIGatewayService) selectAccountForModelWithExclusionsStickyHit(ctx 
 // tryStickySessionHit attempts to get account from sticky session.
 // Returns account if hit and usable; clears session and returns nil if account is unavailable.
 func (s *OpenAIGatewayService) tryStickySessionHit(ctx context.Context, groupID *int64, platform string, sessionHash, requestedModel string, excludedIDs map[int64]struct{}, requireCompact bool, stickyAccountID int64, requiredCapability OpenAIEndpointCapability) (*Account, error) {
+	ctx = withSelectionGroupScope(ctx, groupID)
 	if sessionHash == "" && openAIUserAffinityFromContext(ctx) == nil {
 		return nil, nil
 	}
@@ -1145,6 +1153,7 @@ func (s *OpenAIGatewayService) tryStickySessionHit(ctx context.Context, groupID 
 // true); the third contains deterministic
 // exclusion diagnostics for the evaluated snapshot.
 func (s *OpenAIGatewayService) selectBestAccount(ctx context.Context, groupID *int64, platform string, accounts []Account, requestedModel string, excludedIDs map[int64]struct{}, requireCompact bool, requiredCapability OpenAIEndpointCapability, preferLowUpstreamRate bool) (*Account, bool, openAISelectionFilterStats, error) {
+	ctx = withSelectionGroupScope(ctx, groupID)
 	platform = NormalizeOpenAICompatiblePlatform(platform)
 	compactBlocked := false
 	filterStats := openAISelectionFilterStats{pool: len(accounts)}
@@ -1294,6 +1303,7 @@ func (s *OpenAIGatewayService) isBetterAccount(candidate, current *Account) bool
 
 // SelectAccountWithLoadAwareness selects an account with load-awareness and wait plan.
 func (s *OpenAIGatewayService) SelectAccountWithLoadAwareness(ctx context.Context, groupID *int64, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}) (*AccountSelectionResult, error) {
+	ctx = withSelectionGroupScope(ctx, groupID)
 	groupID = riskRoutingGroupID(ctx, groupID)
 	return selectWithGroupFallback(ctx, groupID, requestedModel, s.loadFallbackGroup,
 		func(selectionCtx context.Context, id *int64) (*AccountSelectionResult, error) {
@@ -1302,6 +1312,7 @@ func (s *OpenAIGatewayService) SelectAccountWithLoadAwareness(ctx context.Contex
 }
 
 func (s *OpenAIGatewayService) selectAccountWithLoadAwarenessForAPIKeyGroup(ctx context.Context, groupID *int64, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}) (*AccountSelectionResult, error) {
+	ctx = withSelectionGroupScope(ctx, groupID)
 	ctx = s.withOpenAIQuotaAutoPauseContext(ctx)
 	ctx = s.withOpenAIGroupPrivacyRequirement(ctx, groupID)
 	// 分组利润控制：legacy 公共入口同样装门，保证不经
@@ -1316,6 +1327,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwarenessForAPIKeyGroup(ctx 
 }
 
 func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Context, groupID *int64, platform string, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}, requireCompact bool, requiredCapability OpenAIEndpointCapability, useUpstreamTokenCost bool, stickyBindingAllowed ...func(*Account) bool) (selection *AccountSelectionResult, selectionErr error) {
+	ctx = withSelectionGroupScope(ctx, groupID)
 	ctx = s.withOAuth429Routing(withRequestedRoutingModel(ctx, requestedModel), requestedModel, requireCompact)
 	if strictFailoverStateFrom(ctx) == nil {
 		var err error
@@ -1842,6 +1854,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 }
 
 func (s *OpenAIGatewayService) listSchedulableAccounts(ctx context.Context, groupID *int64, platform string) ([]Account, error) {
+	ctx = withSelectionGroupScope(ctx, groupID)
 	if primary, restricted := primaryOnlyGroupFromContext(ctx); restricted {
 		if groupID != nil && *groupID != primary {
 			return nil, ErrAPIKeyPrimaryGroupRequired
@@ -1956,6 +1969,7 @@ func (s *OpenAIGatewayService) selectRiskRoutedOpenAIAccountWithSlot(
 
 // Retry eligible peers when a live admission check rejects the selected account.
 func (s *OpenAIGatewayService) tryAcquireAdmissionFallback(ctx context.Context, groupID *int64, platform, sessionHash, model string, excludedIDs map[int64]struct{}, attemptedID int64, requireCompact bool, capability OpenAIEndpointCapability, preferLowRate, preserveBinding bool, stickyBindingAllowed ...func(*Account) bool) (*AccountSelectionResult, error) {
+	ctx = withSelectionGroupScope(ctx, groupID)
 	var waiting *AccountSelectionResult
 	accounts, err := s.listSchedulableAccountsForRequest(ctx, groupID, platform, model, requireCompact, excludedIDs)
 	if err != nil {
@@ -2182,10 +2196,10 @@ func (s *OpenAIGatewayService) recheckSelectedOpenAIAccountFromDBBeforeProfit(ct
 }
 
 func (s *OpenAIGatewayService) openAIAccountMatchesSchedulingGroup(account *Account, groupID *int64) bool {
-	if s != nil && s.cfg != nil && s.cfg.RunMode == config.RunModeSimple {
+	if s != nil && s.cfg.UsesSharedSimpleModePool() {
 		return account != nil
 	}
-	return openAIStickyAccountMatchesGroup(account, groupID)
+	return account.matchesSchedulingGroup(groupID)
 }
 
 func (s *OpenAIGatewayService) getSchedulableAccount(ctx context.Context, accountID int64) (*Account, error) {
@@ -2270,7 +2284,14 @@ func (s *OpenAIGatewayService) hydrateSelectedAccount(ctx context.Context, accou
 		return nil, ErrNoAvailableAccounts
 	}
 	if account != nil && account.gatewayProtocolSource != nil {
-		return s.openAIGatewaySelectionView(ctx, account)
+		hydrated, err := s.openAIGatewaySelectionView(ctx, account)
+		if err == nil && s.cfg.SimpleModeGroupIsolationEnabled() && (hydrated == nil || !hydrated.matchesSchedulingGroup(selectionGroupScope(ctx))) {
+			return nil, ErrNoAvailableAccounts
+		}
+		return hydrated, err
+	}
+	if s.cfg.SimpleModeGroupIsolationEnabled() && account != nil && !account.matchesSchedulingGroup(selectionGroupScope(ctx)) {
+		return nil, ErrNoAvailableAccounts
 	}
 	if account == nil || s.schedulerSnapshot == nil {
 		return account, nil
@@ -2283,6 +2304,9 @@ func (s *OpenAIGatewayService) hydrateSelectedAccount(ctx context.Context, accou
 		return nil, fmt.Errorf("selected openai account %d not found during hydration", account.ID)
 	}
 	if !accountAllowedByAPIKeyGroup(ctx, hydrated) || hydrated.IsUpstreamBillingRateLimited() {
+		return nil, ErrNoAvailableAccounts
+	}
+	if s.cfg.SimpleModeGroupIsolationEnabled() && !hydrated.matchesSchedulingGroup(selectionGroupScope(ctx)) {
 		return nil, ErrNoAvailableAccounts
 	}
 	if account.SelectedProxyID > 0 {

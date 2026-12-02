@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -12,12 +13,14 @@ import (
 	"github.com/tidwall/sjson"
 )
 
+var codexContextTagName = regexp.MustCompile(`^[A-Za-z0-9_]{1,128}$`)
+
 type codexLegacyContextSourceKey struct{}
 type codexLegacyContextSource map[string]int
 
 // WithCodexLegacyContextSource is called only by the original OpenAI Responses
-// HTTP ingress, before any JSON rewrite. Retain only the old, fully validated
-// source items; decoded DTOs and other protocol entries cannot grant this scope.
+// HTTP ingress, before any JSON rewrite. Retain only fully validated standalone
+// context source items; decoded DTOs and other protocol entries cannot grant this scope.
 func WithCodexLegacyContextSource(ctx context.Context, body []byte) context.Context {
 	var candidates []gjson.Result
 	input := gjson.GetBytes(body, "input")
@@ -95,7 +98,10 @@ func codexContextItemIdentity(raw string) string {
 func codexContextMessage(item gjson.Result) json.RawMessage {
 	name, output := item.Get("name").String(), item.Get("output").String()
 	text := "<external_" + name + ">\n" + output + "\n</external_" + name + ">"
-	if codexStandaloneContextName(name) {
+	if !strings.HasPrefix(name, "codex_apps_selected_page_part_") && name != "codex_apps_open_page" {
+		if !codexContextTagName.MatchString(name) {
+			name = "agent_context"
+		}
 		text = "<external_" + name + ">" + output + "</external_" + name + ">"
 	}
 	message, _ := json.Marshal(map[string]any{
@@ -138,7 +144,10 @@ func isCodexContext(item gjson.Result) bool {
 	}
 	const prefix = "codex_apps_selected_page_part_"
 	if !strings.HasPrefix(name, prefix) {
-		return false
+		// New Codex context names use the same source-bound, user-text
+		// projection. Invocation aliases and malformed known envelopes still
+		// take the validation paths above and below.
+		return true
 	}
 	part, total, ok := strings.Cut(strings.TrimPrefix(name, prefix), "_of_")
 	if !ok {
@@ -179,7 +188,7 @@ func validCodexPageSnapshot(text string) bool {
 
 func codexStandaloneContextName(name string) bool {
 	switch name {
-	case "browser_info", "terminal_info", "goal_objective", "untrusted_context", "ide_context", "untrusted_content", "proposed_plan":
+	case "browser_tabs", "browser_info", "terminal_info", "goal_objective", "untrusted_context", "ide_context", "untrusted_content", "proposed_plan":
 		return true
 	}
 	return false

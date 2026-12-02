@@ -45,6 +45,58 @@ func TestPoolCapacityExhaustionPreservesClassificationOnWire(t *testing.T) {
 	}
 }
 
+func TestPoolCapacityRetryAfterSafetyBoundary(t *testing.T) {
+	for _, tc := range []struct {
+		name, hint, want string
+		maxSeconds       int
+		committed        bool
+	}{
+		{name: "short", hint: "2", want: "2"},
+		{name: "retry budget boundary", hint: "8", want: "8"},
+		{name: "beyond retry budget", hint: "9"},
+		{name: "long overload window", hint: "480"},
+		{name: "long window with lower configured cap", hint: "480", maxSeconds: 1},
+		{name: "configured cap", hint: "2", maxSeconds: 1, want: "1"},
+		{name: "missing"},
+		{name: "zero", hint: "0"},
+		{name: "negative", hint: "-1"},
+		{name: "overflow", hint: "99999999999999999999999999"},
+		{name: "credential text", hint: "refresh_token=must-not-leak"},
+		{name: "header injection", hint: "2\r\nAuthorization: must-not-leak"},
+		{name: "date", hint: time.Now().Add(time.Hour).UTC().Format(http.TimeFormat)},
+		{name: "committed stream", hint: "2", committed: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+			if tc.committed {
+				c.Writer.WriteHeader(http.StatusOK)
+				_, err := c.Writer.WriteString("event: response.created\ndata: {}\n\n")
+				require.NoError(t, err)
+				c.Writer.Flush()
+			}
+			h := &OpenAIGatewayHandler{cfg: &config.Config{Gateway: config.GatewayConfig{RetryAfterMaxSeconds: tc.maxSeconds}}}
+			h.handleFailoverExhausted(c, &service.UpstreamFailoverError{
+				StatusCode:             http.StatusServiceUnavailable,
+				ResponseHeaders:        http.Header{"Retry-After": {tc.hint}},
+				ResponseBody:           []byte(`{"error":{"code":"upstream_capacity_exhausted","message":"Temporarily unavailable","headers":{"retry-after":"2"}}}`),
+				RequestScopedTransient: true,
+				ClientStatusCode:       http.StatusServiceUnavailable,
+				ClientMessage:          "Temporarily unavailable",
+			}, tc.committed)
+			require.Equal(t, tc.want, rec.Header().Get("Retry-After"))
+			require.NotContains(t, rec.Body.String(), "must-not-leak")
+			require.Contains(t, rec.Body.String(), service.OpenAIUpstreamCapacityCode)
+			if tc.committed {
+				require.Equal(t, http.StatusOK, rec.Code)
+			} else {
+				require.Equal(t, http.StatusServiceUnavailable, rec.Code)
+			}
+		})
+	}
+}
+
 // Both layers run the real scheduler, Forward and exhaustion mapping. The
 // transport calls the first router in memory; no sockets or paid requests exist.
 type poolCapacityRepo struct {

@@ -431,6 +431,8 @@ func (s *Service) reward(ctx context.Context, c Config, j Job, kind string) (str
 	var streakDays int
 	var streakReward GrowthReward
 	var checkin CheckinConfig
+	checkinCounted := true
+	var countingFailure string
 	if kind == "invite" {
 		if !c.InviteEnabled || !c.inviteHasReward() || c.InviteDailyLimit <= 0 {
 			return "邀请奖励未开启。", nil
@@ -457,7 +459,6 @@ func (s *Service) reward(ctx context.Context, c Config, j Job, kind string) (str
 		if !cfg.Enabled {
 			return "签到活动未开启。", nil
 		}
-		requirement = cfg.RechargeRequirement
 		streakReward = cfg.streakReward()
 		streakDays = cfg.streakDays()
 		checkin = cfg
@@ -490,13 +491,17 @@ func (s *Service) reward(ctx context.Context, c Config, j Job, kind string) (str
 		}
 		return "该邀请奖励已发放。", nil
 	}
-	if kind == "checkin" && requirement.enabled() {
-		eligibility, eligibilityErr := requirement.eligibility(ctx, tx, userID, true)
+	if kind == "checkin" {
+		eligible, failure, eligibilityErr := checkin.checkEligibility(ctx, tx, userID, rewardAt, true)
 		if eligibilityErr != nil {
 			return "", eligibilityErr
 		}
-		if !requirement.satisfied(eligibility) {
-			return requirement.failure("签到", eligibility), nil
+		if !eligible {
+			return failure, nil
+		}
+		checkinCounted, countingFailure, err = checkin.checkCountingEligibility(ctx, tx, userID, rewardAt, true)
+		if err != nil {
+			return "", err
 		}
 	}
 	key := fmt.Sprintf("checkin:%d:%s", userID, rewardDay)
@@ -542,7 +547,7 @@ func (s *Service) reward(ctx context.Context, c Config, j Job, kind string) (str
 		return "", err
 	}
 	var rewardID int64
-	err = tx.QueryRowContext(ctx, `INSERT INTO qq_bot_rewards(reward_key,app_id,group_id,member_id,user_id,kind,source_user_id,source_member_id,amount,created_at) VALUES($1,$2,$3,$4,$5,$6,NULLIF($7,0),$8,$9,$10) ON CONFLICT(reward_key) DO NOTHING RETURNING id`, key, c.AppID, j.GroupID, recipientMember, userID, kind, sourceUser, sourceMember, amount, rewardAt).Scan(&rewardID)
+	err = tx.QueryRowContext(ctx, `INSERT INTO qq_bot_rewards(reward_key,app_id,group_id,member_id,user_id,kind,source_user_id,source_member_id,amount,created_at,checkin_counted) VALUES($1,$2,$3,$4,$5,$6,NULLIF($7,0),$8,$9,$10,$11) ON CONFLICT(reward_key) DO NOTHING RETURNING id`, key, c.AppID, j.GroupID, recipientMember, userID, kind, sourceUser, sourceMember, amount, rewardAt, checkinCounted).Scan(&rewardID)
 	if errors.Is(err, sql.ErrNoRows) {
 		if kind == "checkin" {
 			return "今日已签到。", nil
@@ -609,6 +614,11 @@ func (s *Service) reward(ctx context.Context, c Config, j Job, kind string) (str
 		return "🎁 邀请奖励已发放：" + c.inviteRewardDescription(), nil
 	}
 	text := fmt.Sprintf("✅ **签到成功**\n到账：USD %.2f\n累计签到 %d 天\n连签 %d 天", amount, checkinTotal, streak)
+	if !checkinCounted {
+		text += "\n今日未计入签到天数，连续签到已中断。\n" + countingFailure + "\n当天不再补计，请在下次签到前满足条件。"
+	} else if checkin.CountingEligibility != nil && len(checkin.CountingEligibility.Groups) > 0 {
+		text += "\n已满足天数计入条件，今日计入累计和连续签到天数。"
+	}
 	if couponQuantity > 0 {
 		text += fmt.Sprintf("\n充值优惠券 × %d，发送「我的优惠券」查看", couponQuantity)
 	}

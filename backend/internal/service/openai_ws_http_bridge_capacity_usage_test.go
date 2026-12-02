@@ -36,7 +36,7 @@ func TestOpenAIWSHTTPBridgeSuppressedReasoningUsagePreventsCapacityReplay(t *tes
 	var events []string
 
 	result, err := svc.proxyOpenAIWSHTTPBridgeTurn(context.Background(), c, account, "test-token", payload, len(payload),
-		"gpt-5", "", "", "", "", 2, func(message []byte) error {
+		"gpt-5", "", "", "", "", 2, nil, func(message []byte) error {
 			events = append(events, gjson.GetBytes(message, "type").String())
 			return nil
 		})

@@ -11,6 +11,39 @@
 
 历史迁移与校验和保持兼容。两个 fork 的新增迁移若与现有迁移或主上游撞号，需审查 DDL 及依赖、保留已发布文件，并验证从空库和现有库升级。
 
+## 2026-12-03 全量验证集中修复（第 3/3 轮）
+
+读取本轮完整失败清单及其唯一独立日志 `20261202T163001Z-577517-check-_.log.krh1nq`，逐项提取全部失败。唯一失败检查为后端 unit：`TestPoolCapacityExhaustionPreservesClassificationOnWire` 及 `TestPoolCapacityTwoLayersKeepHealthyCandidatesAndBoundAllBusy` 的 `status=429/503/200`、`retry=2`、`healthy=false` 三个子用例，共四处均为期望 `Retry-After: 2`、实际为空。共同原因是 handler 合并后的容量卸载分支一律丢弃重试提示，覆盖了第三上游 `02607a2914` / `07de6b73ed` 保留两层普通账号池容量语义的行为；普通账号池不属于共享账号池排除项。
+
+集中修复 `applyRateLimitRetryAfter`：仅对已识别的请求级容量卸载保留严格解析的 1–8 秒 `Retry-After` 秒数，与现有服务层请求级重试预算一致，并继续遵守配置上限。超过短期预算的提示直接忽略，不将长冷却截短后伪造恢复时间；日期、正文提示、溢出、负数、凭据文本及头注入均不由此分支转发。已提交响应不再修改提示。真实 429 的既有毫秒转换、脱敏、配置上限及普通 5xx 拒绝策略保持。保留原失败断言及两层真实调度／Forward 用例，新增短期上限、长窗口、配置上限、缺失／非法／私密提示及已提交流的 14 个边界子用例；未改变换号次数、持久冷却、账号健康、计费或权限。
+
+按当前 `upstream/main=667902572f` 执行功能排除检查通过，12 项排除规则回归通过；65 个主上游原生批量／异步图片专属文件逐字节一致。重新逐段核对普通图片 handler、service、Responses 和尺寸选路相对主上游的差异，仍为通用 API Key／账号准入、调度健康、严格分层／利润粘性、Excel 原生端点拒绝和 HTTP2 恢复。主上游原生生图、编辑、异步单图及批量生图保留，两个 fork 的生图二开和共享账号池沿用现有排除路径；本轮没有新增排除路径或未解决文本冲突。迁移文件和 runner 没有修改，发布基准的历史 SQL 原文和全部 38 个 checksum 字面值保持。
+
+本轮再次执行 Release 工作流／归档／校验和／源码提交绑定／更新清单 19 项及发布恢复 6 项回归，全部通过；发布镜像脚本语法检查通过，未发现需要修复的打包或发布元数据。外层最新完整验证也已通过普通后端测试、真实 integration、vet、lint、漏洞检查、前端检查／完整测试／构建／审计和部署验证，不用上一轮完整验证代替修改后的整套验收。
+
+修改后的 handler 定向 unit 集合通过（0.792s）：包含两个原失败顶层测试的全部子用例、新增 14 个边界、两层健康候选／全忙换号／冷却到期／真实配额隔离／语义输出后不重放，以及 `FailoverExhaustion`、真实 429 提示、BPS 本地图片准入和 `ModelCapacityExhausted` 回归。服务层补充 unit 集合通过（0.162s）：包括全部 `PoolCapacity`、容量卸载及模型规则保护、OAuth 容量重试／截止时间、真实限流提示和配置上限用例。首次命令因默认只读缓存造成标准库解析失败，改用已有 `/tmp` 可写缓存及项目要求的 Go 1.27.4 后，两组原始测试均实际运行通过，没有降低工具链、删改既有断言或跳过失败测试。354 份已发布 SQL 原文、38 个 checksum 字面值、真实冲突标记为零、无未合并索引项及最终 diff 空白检查均通过；本轮清单没有遗留未修项。完整验证仍交由外层脚本重跑。
+
+本轮仅修改工作树并检查 diff，未 fetch、暂存、提交、推送、打标签、发布、重启服务或访问密钥；未发布新版本，服务版本仍为 `2026.10.23`。验证日志位于 `/tmp/dec03-repair3/`，修改后的完整验证由外层脚本执行。
+
+## 2026-12-03 全量验证集中修复（第 2/3 轮）
+
+读取本次全部四项失败检查的独立日志（普通测试 `nlDz7J`、unit `o14tFf`、integration `0jn3xn`、lint `2ma6Fe`），集中修复以下共同原因：
+
+- `TestNormalizeCodexAgentContextUnknownNames`、`TestNormalizeCodexBrowserTabsNameVariantsUseOwnTag`：主上游 `638b48c876` / `f84d1d3eb2` 新增未知 agent 上下文名称兼容，但合并后的 `apicompat` 来源投影仍只接纳旧名称。补齐安全的用户文本投影；保留原始 HTTP 来源、完整字段与出现次数匹配、重复 JSON 字段拒绝、三种调用 ID 保护、已知页面信封校验、原生 Responses 透传及无来源协议转换拒绝。未知名称只在符合安全字符规则时进入标签，否则用通用标签。compact 的旧未知名称拒绝断言改为检查主上游新增的用户文本表示，增加未知名称的调用身份与来源防伪回归。
+- `TestModelCapacityExhausted_CommittedStream`：已提交流不再修改 Retry-After。`TestFailoverExhaustionCapacityShedOmitsRetryAfter` 与 `TestOpenAIResponsesExcelBPSImageBusyOnEveryAccountReturns503`：区分上游容量卸载与本地准入拒绝；前者不转发长冷却，后者保留既有安全的 1 秒提示。真实 429 的脱敏、截断和配置策略保持。
+- `TestOAuthDegradationOutboxSchedulerChain/live_compensation`、`restart_durable_retry` 以及 `TestOAuthDegradationGroupOutboxSchedulerChain`：调度快照新增的 Redis `PERSIST` 未被集成夹具添加隔离前缀，导致初始发布失败、恢复写权限后仍然 NOPERM、持久重试无法完成。给共享夹具补齐该命令；没有放宽 ACL、改写生产调度、延长超时或绕过真实持久重试断言。
+- lint 的 3 条 errcheck 和 3 条 ST1005（定向复查又修复恢复队列中的同类第 4 处 errcheck、汇率查询中的第 4 处 ST1005）：USDT 查询显式关闭结果集，保留扫描/迭代错误并处理正常关闭错误；Binance 错误文本使用小写开头。订单认领、签名验证、幂等入账及历史查询逻辑保持。
+
+按当前 `upstream/main=667902572f` 运行功能排除检查通过；46 个已有原生图片文件逐字节比对通过。再次逐段检查普通图片 handler、service、Responses 和尺寸路由相对主上游的差异，均为通用 API Key/账号准入、调度健康、严格分层/利润粘性、Excel 原生端点拒绝及 HTTP2 恢复。原生普通生图、编辑、异步单图和批量生图保留；两个 fork 的生图二开及共享账号池专属路径沿用现有排除清单。本轮没有新增排除路径或未解决文本冲突。
+
+相对发布基准 `v2026.10.23` 的 354 份 SQL 原文不变，runner 中全部 38 个已发布 checksum 字面量保留，本轮没有修改迁移或数据库内容。Release 工作流、归档、校验和、源码提交绑定及更新清单的 17 项回归、发布恢复 6 项、功能排除 12 项和协议兼容包全量测试通过，发布配置及版本元数据无需改动。完整验证由外层脚本重新执行。
+
+失败清单中的 handler 专项全部通过，服务层独立上下文/工具身份边界回归通过；Binance 定价与禁用入口、USDT 舍入专项通过，6 个 USDT PostgreSQL 用例因缺少 `BINANCE_TEST_POSTGRES_DSN` 按既有夹具跳过，未计为数据库验证通过。仓储 integration 测试二进制编译通过；以 `CI=true` 运行两个 OAuth 降级链测试时，TestMain 明确报 `docker is not available (CI=true); failing integration tests`，因此真实链路仍需外层实跑。额外的 `TestNamedStandaloneContextSurvivesHTTPOAuthToolContinuation` 因沙箱 `listen tcp6 [::1]:0: socket: operation not permitted` 无法执行，未绕过其监听断言。实际命名空间函数的 `PERSIST` 前缀及幂等处理独立验证通过。
+
+本机 golangci-lint v2.13.0 内嵌旧 x/tools，报 `export data version 5 is greater than maximum supported version 4`，并非新的源码 typecheck 错误；仓库 CI 已固定支持当前工具链的 v2.14.0，未降级项目 Go 版本。使用 `/tmp` 中基于缓存源码和兼容 x/tools 构建的临时 errcheck / staticcheck，对服务层和支付 provider 生产代码执行 errcheck 与 ST1005 复查，最终全部通过；覆盖日志中的 6 项及额外发现的 2 项同类错误。最后修改后的服务层专项（包含汇率阈值、异常拒绝及缓存）、最终功能排除、冲突标记和 diff 空白检查均通过。完整 lint 仍由外层执行。
+
+本轮仅修改工作树；未对项目执行 fetch、暂存、提交、推送、标签、发布、服务重启或密钥访问，未发布新版本。验证日志位于 `/tmp/dec03-repair2/`。
+
 ## 2026-12-01 全量验证集中修复（第 1/3 轮）
 
 完整失败清单仅有前端完整测试；独立日志为 `20261201T163001Z-2704344-check-_.log.djcYXR`，736 个套件中仅 `DeepseekToolPricingFields.spec.ts` 的 `shares a dismissal across pricing dialogs and persists it for this user` 失败，错误为第 33 行期望按钮存在但实际不存在。该测试逐字继承 `ranxi/production`，与本项目已退役 `NewFeatureBadge` 的行为及既有回归冲突。
@@ -5409,3 +5442,370 @@ Release 工作流、打包、完整/简易矩阵、版本/提交绑定、校验�
 
 
 本阶段验证：前端专项 5 个套件/36 项测试（语言编译、键完整性、HTML 安全、DeepSeek 利润配置和退役导航）通过，类型检查与定向 ESLint 通过；requestmodel、claude、apicompat 三包 unit 测试通过。缓存回归使用原缓存文件、原路由及身份函数和最小依赖形状的隔离 harness 执行，两个测试及 race 检查通过；这不等同于完整服务包测试。完整服务包测试仍在依赖加载阶段受离线模块与缓存 embed 条件限制，未宣称其通过。全树 Go 语法/本地函数调用参数、Go 格式、功能排除及其 7 项回归、真实冲突标记与空白检查通过；Go 检查使用临时 modfile 和 1.27.3，仓库要求的 1.27.4 未修改。临时前端依赖链接已移除。
+
+
+## 2026-12-02 主上游集中冲突审查（第 1/3 轮）
+
+本次只修复当前临时工作树的 `upstream/main=667902572f` 合并；`HEAD=origin/main=353740c8f7`、第二上游 `a9b59ffd0b`、第三上游 `bb0f93d0f4` 的引用保持不动。已阅读三者提交记录及与候选的差异；第二、第三上游在当前 HEAD 之后的新提交仍由外层后续合并阶段处理，不将阅读提交记录当成已经合入。
+
+累计审查基准为 `v2026.10.23`（`23fd587350eb02645d5cac41796f837b2fb957a5`）。三个当前上游引用相对该基准共有 4954 个去重非合并提交；接手候选累计工作树差异为 7722 个文件、1080052 行增加、55159 行删除。累计保留的非排除功能包括 DeepSeek 利润准入与报价、GPT-6/Codex/Ultra Fast/缓存 TTL、Gemini/Vertex/Claude 配额和 OAuth、范围管理密钥及摘要认证、MCP OAuth、质量规则与定时测试、outbox、Excel BPS/Mihomo/SmartWS、固定 IPv6、QQ 公告/奖励/报告、发票/PDF/充值券、普通账号池和代理池。
+
+44 个冲突文件逐段融合：账号审计排除与本项目用户白名单、引擎分类、账号策略、IPv6、恢复上下文及日志权限并存；清洁结果缓存按完整有效策略和 Key URL 隔离；共享 singleflight 结果的元数据按请求复制。保留主上游 WS 历史的连接/进程限额，同时保留已送达 OAuth 历史、显式身份、权限预检、首轮计费、暖机、恢复与断线结算。调度保留代理预约和租约请求 ID，简易模式隔离在完整账号回读后再检查；差量缓存写回继续使用 Redis 6.0 GETSET。保留模型容量诊断并合入有界 Retry-After、无输出连接重置重试和安全审查详情剥离。
+
+普通生图、编辑、异步单图及批量生图均保留 Wei-Shaw 当前原生实现；批量专属文件及共用接线通过当前主上游比较。`openai_images.go`、`openai_images_responses.go` 和 `openai_image_size_routing.go` 中剩余差异为本项目通用并发、HTTP/2 重置、严格分层、权限与粘性归属修复；Excel 专属图片实现继续排除。QQ 图片引用和视觉输入保留。354 份已发布 SQL 与基准逐字节一致，本轮所有 SQL 和 migrations_runner.go 与 HEAD 一致，因此没有引入新撞号 DDL，也没有更改批量历史表、任务、冻结余额或校验和兼容记录。
+
+本轮明确复核排除的 fork 生图专属路径（原生批量文件不列作排除）：
+
+- `.github/scripts/image-header-timeout-screenshot.mjs`
+- `.github/workflows/image-header-timeout.yml`
+- `.github/workflows/issue765-image-scheduler.yml`
+- `backend/internal/handler/image_billing_response.go`
+- `backend/internal/handler/image_billing_response_test.go`
+- `backend/internal/handler/image_task_error_message_test.go`
+- `backend/internal/handler/moderation_upstream_images_test.go`
+- `backend/internal/pkg/imageeditcompat/convert.go`
+- `backend/internal/pkg/imageeditcompat/convert_test.go`
+- `backend/internal/qqbot/chat_image_tool.go`
+- `backend/internal/qqbot/chat_image_tool_integration_test.go`
+- `backend/internal/qqbot/chat_image_tool_test.go`
+- `backend/internal/qqbot/image_edit.go`
+- `backend/internal/qqbot/image_edit_integration_test.go`
+- `backend/internal/qqbot/image_edit_test.go`
+- `backend/internal/qqbot/image_intent.go`
+- `backend/internal/qqbot/image_intent_eval_test.go`
+- `backend/internal/qqbot/image_intent_helpers_integration_test.go`
+- `backend/internal/qqbot/image_intent_integration_test.go`
+- `backend/internal/qqbot/image_intent_store.go`
+- `backend/internal/qqbot/image_intent_test.go`
+- `backend/internal/qqbot/image_output.go`
+- `backend/internal/qqbot/image_output_integration_test.go`
+- `backend/internal/qqbot/image_output_test.go`
+- `backend/internal/qqbot/image_progress_integration_test.go`
+- `backend/internal/qqbot/setup_image_integration_test.go`
+- `backend/internal/service/image_intent_prefilter_test.go`
+- `backend/internal/service/image_task_error_message_test.go`
+- `backend/internal/service/image_usage_billing.go`
+- `backend/internal/service/image_usage_billing_test.go`
+- `backend/internal/service/openai_excel_bps_images.go`
+- `backend/internal/service/openai_excel_bps_images_e2e_test.go`
+- `backend/internal/service/openai_excel_bps_images_test.go`
+- `backend/internal/service/openai_image_routing.go`
+- `backend/internal/service/openai_image_routing_test.go`
+- `backend/internal/service/openai_images_allowlist.go`
+- `backend/internal/service/openai_images_allowlist_test.go`
+- `backend/internal/service/openai_images_billing_error_test.go`
+- `backend/internal/service/openai_images_form_compat_test.go`
+- `backend/internal/service/pr885_images_refresh_test.go`
+- `docs/OPENAI_IMAGE_ACCOUNT_ROUTING.md`
+- `docs/extra-image-models.md`
+- `docs/features/image-usage-billing.md`
+- `docs/image-edit-form-compat.md`
+- `docs/screenshots/image-usage/README.md`
+- `docs/screenshots/image-usage/manifest.json`
+- `frontend/src/components/account/ExtraImageModelsField.vue`
+- `frontend/src/components/admin/qqbot/QQBotImageAISettings.vue`
+- `frontend/src/i18n/locales/en/imageUsage.ts`
+- `frontend/src/i18n/locales/zh/imageUsage.ts`
+- `frontend/src/utils/extraImageModels.ts`
+
+本轮明确复核排除的共享账号池专属路径：
+
+- `backend/migrations/255_retire_shared_account_pool.sql`
+- `backend/migrations/retire_shared_account_pool_integration_test.go`
+
+共用文件继续排除 QQ 生图工具注册、生成/编辑入口、专属能力与配置及额外生图计费，保留非生成逻辑；机器排除规则未放宽。
+
+验证记录位于 `/tmp/dec02-review/`。前端专项及全部 i18n 共 18 个套件、462 项测试通过；类型检查和定向 ESLint 通过；排除规则 12 项及发布矩阵 17 项回归通过。后端全部包及 unit 测试包编译通过，服务与处理器定向回归通过；最终代码复查后再次执行编译检查。广泛后端运行测试已尝试，但 httptest/miniredis 因无法监听端口中断；这不是产品风险，也不宣称全量运行通过。
+
+本阶段未 fetch、git add、commit、push、打标签、发布或重启服务。真实索引中的 :2/:3 保持供外层核对。
+
+累计仍存在的产品边界：摘要认证节点不能与旧明文认证节点混跑；质量退役迁移归档并非完整遥测备份；VM 退役账号需人工迁移出口；利润配置读取失败沿用 fail-open；HTML 已生成而视觉裁判不可用时仍默认通过。这些是保留的历史兼容或策略行为，不是未解决的合并冲突。旧的“候选不处理批量任务/冻结余额”说明不适用于当前保留主上游原生批量运行时的候选。
+
+最终补充：修复 HTTP 请求在代理/计时封装后丢失一次性请求体重放限制的问题，实际发送副本以共享的单向否决状态阻止重放；已取消请求在发送前结束。主上游安全审查详情剥离保留本项目原有错误脱敏语义。恢复被无冲突自动合并误移除的定价目录查询和 Retry-After 校验助手；审计请求构建显式传递 Gin 上下文，保留原分组、WS 身份和恢复内容隐私。Codex 统一在共享适配器支持 browser_tabs 与未知 agent 上下文名称，重复键、真实调用 ID 和页面信封校验保持；对齐原生 standalone 输入校验及新未知标签的回归预期。前端 Vite 生产构建通过，临时依赖链接已移除。Go 验证使用可用 1.27.3 与 /tmp 中临时 modfile，仓库 go.mod 的 1.27.4 要求未改动。
+
+收尾验证：最终服务与处理器定向回归通过；再次执行后端全部包及 unit 测试包编译检查通过（backend-compile-final2.log，161 行包结果、无失败）。真实索引所有 stage 条目、HEAD 和 MERGE_HEAD 保持接手状态；无真实冲突标记，空白及最后功能排除检查通过。验证与修复仅在工作树进行，没有暂存或发布。
+
+## 2026-12-02 主上游集中冲突复核（第 2/3 轮）
+
+本轮继续上一轮工作树结果，没有重置文件。上一轮最终输出因 JSON summary 字符串截断而无法解析，本轮重新按完整 schema 报告。当前阶段仅解决 upstream/main=667902572f 与 HEAD=origin/main=353740c8f7 的合并；已读取三个上游提交记录、44 个冲突文件的双方索引实现、工作树融合差异，以及发布基准 23fd587350eb02645d5cac41796f837b2fb957a5 以来的累计记录。主上游增量为 46 个非合并提交，三个引用累计去重为 4954。第二上游尚有 3 个、第三上游尚有 67 个不属于主上游或 HEAD 的非合并提交，属于外层后续合并阶段，不能宣称已经合入。
+
+在已有文本冲突融合基础上，本轮补齐三处语义修复：
+
+- content_moderation.go：singleflight 键区分恢复内容隐私标记，防止恢复请求加入普通请求后继承未脱敏的上游错误和 Key 健康记录。保留主上游缓存优化及本项目恢复内容不落盘策略，补充并发传输边界回归。
+- content_moderation.go：已选账号使用冻结策略时，关键词匹配采用同一冻结策略，不误用刚更新的全局 matcher；补充新旧关键词双向断言。
+- scheduler_snapshot_service.go：简易模式分组隔离统一覆盖成功返回的 Redis、区域本地快照和数据库回退结果，补充区域快照回归；保留完整账号回读、API Key 原分组约束、利润准入及租约释放。
+
+生图来源逐段复核：openai_images.go、openai_images_responses.go、openai_image_size_routing.go 相对当前主上游只保留本项目通用 HTTP/2 恢复、Excel 原生端点拒绝、严格分层及利润/粘性归属；handler/openai_images.go 保留 API Key 槽位和原有出站审计。admin_group_duplicate.go 保留价格深拷贝及非生图权限。QQ 保留图片引用、图片输入和视觉理解，不注册 fork 生成/编辑工具。两个 fork 的额外图片模型、BPS 图片端点、最低收费、回执账单及专属配置继续排除。主上游原生普通生图、编辑、异步单图和批量生图运行时、路由、UI、权限、队列及计费保持；7 个异步任务专属路径逐字节等于主上游，原生批量专属文件和共用接线通过机器比较。
+
+数据库复核：354 份已发布 SQL 原文和 17 条历史 checksum 参数完整保留；候选总计 596 份 SQL，本轮 SQL 和 migrations_runner.go 未改变。同前缀不同文件按完整 filename 执行，不能重命名已发布文件；第二上游 406–412、第三上游 413–415 的既有依赖适配保持。历史批量 159–169、187、234 不改；302 的文件身份和校验和保留，新安装只增加 QQ 图片引用来源字段，已有计划表和数据不删除；404/405 的代理恢复兼容不改。没有执行数据库操作或释放冻结余额。
+
+本轮明确复核的共享账号池专属排除路径：
+
+- backend/migrations/255_retire_shared_account_pool.sql
+- backend/migrations/retire_shared_account_pool_integration_test.go
+
+本轮明确复核的 fork 生图二开排除路径（不含保留的主上游原生文件）：
+
+- .github/scripts/image-header-timeout-screenshot.mjs
+- .github/workflows/image-header-timeout.yml
+- .github/workflows/issue765-image-scheduler.yml
+- backend/internal/handler/batch_image_error_message_test.go
+- backend/internal/handler/image_billing_response.go
+- backend/internal/handler/image_billing_response_test.go
+- backend/internal/handler/image_task_error_message_test.go
+- backend/internal/handler/moderation_upstream_images_test.go
+- backend/internal/pkg/imageeditcompat/convert.go
+- backend/internal/pkg/imageeditcompat/convert_test.go
+- backend/internal/qqbot/chat_image_tool.go
+- backend/internal/qqbot/chat_image_tool_integration_test.go
+- backend/internal/qqbot/chat_image_tool_test.go
+- backend/internal/qqbot/image_edit.go
+- backend/internal/qqbot/image_edit_integration_test.go
+- backend/internal/qqbot/image_edit_test.go
+- backend/internal/qqbot/image_intent.go
+- backend/internal/qqbot/image_intent_eval_test.go
+- backend/internal/qqbot/image_intent_helpers_integration_test.go
+- backend/internal/qqbot/image_intent_integration_test.go
+- backend/internal/qqbot/image_intent_store.go
+- backend/internal/qqbot/image_intent_test.go
+- backend/internal/qqbot/image_output.go
+- backend/internal/qqbot/image_output_integration_test.go
+- backend/internal/qqbot/image_output_test.go
+- backend/internal/qqbot/image_progress_integration_test.go
+- backend/internal/qqbot/setup_image_integration_test.go
+- backend/internal/repository/batch_image_money_integration_test.go
+- backend/internal/repository/batch_image_owned_money.go
+- backend/internal/repository/batch_image_receipt.go
+- backend/internal/repository/batch_image_receipt_integration_test.go
+- backend/internal/repository/batch_image_snapshot_roundtrip_integration_test.go
+- backend/internal/service/batch_image_error_message_test.go
+- backend/internal/service/batch_image_legacy_receipt_test.go
+- backend/internal/service/batch_image_money_precision_test.go
+- backend/internal/service/image_intent_prefilter_test.go
+- backend/internal/service/image_task_error_message_test.go
+- backend/internal/service/image_usage_billing.go
+- backend/internal/service/image_usage_billing_test.go
+- backend/internal/service/openai_excel_bps_images.go
+- backend/internal/service/openai_excel_bps_images_e2e_test.go
+- backend/internal/service/openai_excel_bps_images_test.go
+- backend/internal/service/openai_image_routing.go
+- backend/internal/service/openai_image_routing_test.go
+- backend/internal/service/openai_images_allowlist.go
+- backend/internal/service/openai_images_allowlist_test.go
+- backend/internal/service/openai_images_billing_error_test.go
+- backend/internal/service/openai_images_form_compat_test.go
+- backend/internal/service/pr885_images_refresh_test.go
+- backend/migrations/305_batch_image_owned_money.sql
+- docs/OPENAI_IMAGE_ACCOUNT_ROUTING.md
+- docs/extra-image-models.md
+- docs/features/image-usage-billing.md
+- docs/image-edit-form-compat.md
+- docs/screenshots/image-usage/README.md
+- docs/screenshots/image-usage/manifest.json
+- frontend/src/api/__tests__/batchImage.panel.spec.ts
+- frontend/src/components/account/ExtraImageModelsField.vue
+- frontend/src/components/admin/qqbot/QQBotImageAISettings.vue
+- frontend/src/i18n/locales/en/imageUsage.ts
+- frontend/src/i18n/locales/zh/imageUsage.ts
+- frontend/src/utils/extraImageModels.ts
+
+完整累计产品边界仍纳入报告：摘要认证不能与旧明文节点混跑；已执行旧退役迁移且没有完整备份的历史遥测无法恢复；VM 退役和旧 404/405 部分代理状态需核对归档；旧 fork 已提交任务或丢失 Redis 队列的历史任务可能不能自动结算；利润配置故障 fail-open；HTML 成功而视觉裁判失败默认通过；IPv6 高水位回滚/重叠段复用地址；支付迟到及券复用人工履约；邮箱黑名单缓存及初次读失败放行；代理 DNS 和 URL 凭证；严格票据拒绝后的费用、有限断连 usage 排水及无持久重试配额补写；QQ 迟到奖励/退款不追回；有限通知队列和凭据加密密钥持久化。旧的“所有批量任务都不再执行”不适用于当前原生批量运行时。
+
+未 fetch、git add、commit、push、打 tag、发布或重启服务。真实索引 stages、HEAD 和 MERGE_HEAD 保持原状；临时索引仅从现有对象构造检查基准。版本保持 2026.10.23，未发布新版本。证据位于 /tmp/dec02-review-round2/；最终验证在本节追加。
+
+本轮验证补记：前端以单 worker 分两次覆盖 18 套件、462 项全部通过，类型检查和定向 ESLint 通过；功能排除 12 项及发布辅助 19 项回归通过。Go 全树语法/本地调用参数与本轮修改 gofmt 检查通过，前一次服务层定向回归通过；区域快照补丁后的最终服务/handler/迁移集合仍在复验。标准 Vite 构建在转换 1983 模块后被资源终止，去压缩重试也未完成，不将此前阶段构建结果冒充本轮通过。未把执行环境限制列作产品风险。
+
+收尾补记：最终区域快照补丁后的服务层定向回归通过（backend-final.log，0.416s），覆盖本轮审计隐私/冻结策略/区域隔离及连接重试、容量诊断等集合。
+
+最终交付验证：区域快照补丁后的服务层定向测试通过；handler/仓储迁移扩展集合编译耗时后已停止，未将其报告为本轮运行通过。标准 Vite 构建未完成，前端类型检查、ESLint 和 18 套件 462 项测试最终通过；Go 语法、调用参数、gofmt、排除规则、12 项排除回归与 19 项发布辅助回归通过。完整后端/数据库集成和安全验收交外层完整验证，不把环境限制列作风险。临时依赖链接已移除，最终 JSON 已按仓库决策 schema 校验。
+
+补充当前代码确实仍存在的配额边界：启用 UserPlatformQuotaUsageFlusher 时，管理员强制重置未过期窗口与已读取的 flush 批次交错，可能由旧快照覆盖新 usage/window；脏集回填再次失败时数据库镜像可遗漏补写，Redis 仍为权威。此为累计保留的既有行为，不是本轮新增。
+
+
+## 2026-12-02 第二上游集中冲突修复（第 1/3 轮）
+
+本阶段接手 HEAD=0b9c1ab8f8、MERGE_HEAD=overdraft/sub2api-custom=a9b59ffd0b，本项目基线 origin/main=353740c8f7，主上游 upstream/main=667902572f 已合入。读取 AGENTS.md、三个上游本地提交记录、34 个冲突文件的 :1/:2/:3 及自动合并差异；遵从本阶段要求没有 fetch 或暂存。第三上游当前引用 bb0f93d0f4 的后续增量仍由外层第三上游合并阶段处理，不把阅读记录当作已合入。
+
+累计审查窗口从 v2026.10.23=23fd587350eb02645d5cac41796f837b2fb957a5 开始。三个上游本地引用去重共 4954 个非合并提交；本阶段 HEAD 加 MERGE_HEAD 可达的累计非合并提交为 4895。累计主上游保留 Codex/WS 历史和安全审查脱敏、同账号连接重试、Gemini/Vertex/Anthropic/Antigravity、风控、调度和原生图片更新；第二上游保留质量恢复、严格分层和利润、Codex/Excel/BPS/Mihomo、普通代理池、QQ 非生图、订单/发票/充值券；第三上游此前已合入的 DeepSeek 工具/视觉输入/文件归属、多分组授权、区域签名快照、历史恢复、SLA、免费层统计、MCP OAuth、Grok 视频和 BEpusdt 等继续保留。累计风险见本节末。
+
+### 冲突和语义修复
+
+- 支付类型、provider 工厂、敏感字段和待支付配置保护逐字段融合，保留 BEpusdt、Stripe 子方式费率、订阅 restart/extend、充值券和 EasyPay 恢复；新增 Binance 链上 USDT 的人民币报价、网络选择、精确金额预约、回执与付款同事务确认、唯一交易防重和履约恢复。按第二上游当前行为，Binance UID 新建入口停用，保留历史订单管理和对账。
+- 修复自动合并绕过实例费率：payment.QuoteInstance 为显式 USDT 渠道调用同一报价回调，保留实例费率和来源，再锁定人民币/USDT 快照；补充 payment_usdt_instance_fee_test.go 验证实例 2% 覆盖全局 9%、报价失败拒绝及配置版本。
+- payment_order_lifecycle.go 同时保留内置 BEpusdt 原子取消/恢复、EasyPay 回执校验与 24 小时恢复边界，以及 USDT 取消前实时查款、发现入金后拒绝取消和付款确认前截止时间校验。维护 worker 保留 EasyPay 单独 15 秒预算，并保留 USDT 独立 15 秒轮询；180 秒 leader 租约覆盖五阶段最长 135 秒。修复接口/测试 stub、重复局部变量和重复结构字段。
+- 前端保留原币种精度、Stripe 费率范围、续订选择、券人工履约入口、通用表单和账号代理配置；增加 USDT 隐藏未预约报价/链路弹窗、断线恢复及网络配置。修复 totalAmount/ml 未定义，并让公开/认证付款结果均展示链上订单原人民币金额。
+- QQ 签到采用结构化 AND/OR 资格与独立计数资格，兼容迁移旧充值门槛；移除与新规则并列、保存时会被忽略的旧充值输入。保留乐观版本、分区保存、历史计数、里程碑和奖励概率。实际计费大于 USD 0.001 才计调用次数，金额/Token 统计保持原数据。
+- 审计保留本项目多引擎、指定账号/路由和运行时快照，补入白名单提前返回。Live 保留 API Key/用户/分组联合租约与准确 member 迁移及审计 hooks；失败事件保留隐私剥离，补充无审查详情时服务端错误脱敏断言。账号创建、数值导出及 Key 请求生命周期保持。
+
+### 排除和数据库兼容
+
+本轮重新逐路径核对下面源于两个 fork 的专属文件，候选中均不存在；普通池/代理池、图片输入和视觉理解保持。混合文件 backend/internal/handler/openai_images.go、backend/internal/service/openai_images.go、backend/internal/service/openai_images_responses.go、backend/internal/service/openai_image_size_routing.go 与主上游逐段比较，只保留本项目通用并发、调度准入、账号健康、Excel 端点拒绝、HTTP2 恢复及严格分层/利润保护；fork 额外模型、图片路由、最低收费、QQ 生图和 Excel/BPS 生成端点继续排除。batch_image_public.go 逐字节回到主上游当前实现，包括请求局部分组快照修复；主上游普通生成、编辑、异步单图和批量 API/worker/接线均保留。39 个按 batch_image/useBatchImage/async_image 小写路径抽取的主上游专属文件逐字节一致，完整批量专属集合另由排除检查器校验。
+
+发布基准 354 份 SQL 原文不变，17 条历史 checksum 兼容规则参数不变，历史批量 159–169/187/234、相关记录及冻结余额保持；没有执行数据库操作。本轮新入 7 份 SQL，Binance 371/372/374–377 无既有编号冲突；签到 378 与已有 378_qq_bot_lottery_chance_grants.sql 撞号，改为新 416_qq_bot_checkin_counting.sql，两个测试读取同步更新。没有改动已发布 SQL，新增 DDL 没有删除历史订单/回执/预约或冻结余额；376 仅移除预约组合主键以保留金额复用历史，order_id 唯一与回执唯一仍保留。此前重编号 406–415 及依赖适配保持。
+
+明确继续排除的共享账号池专属路径：
+- backend/migrations/255_retire_shared_account_pool.sql
+- backend/migrations/retire_shared_account_pool_integration_test.go
+
+明确继续排除的两个 fork 生图二开路径：
+- .github/scripts/image-header-timeout-screenshot.mjs
+- .github/workflows/image-header-timeout.yml
+- .github/workflows/issue765-image-scheduler.yml
+- backend/internal/handler/batch_image_error_message_test.go
+- backend/internal/handler/image_billing_response.go
+- backend/internal/handler/image_billing_response_test.go
+- backend/internal/handler/image_task_error_message_test.go
+- backend/internal/handler/moderation_upstream_images_test.go
+- backend/internal/pkg/imageeditcompat/convert.go
+- backend/internal/pkg/imageeditcompat/convert_test.go
+- backend/internal/qqbot/chat_image_tool.go
+- backend/internal/qqbot/chat_image_tool_integration_test.go
+- backend/internal/qqbot/chat_image_tool_test.go
+- backend/internal/qqbot/image_edit.go
+- backend/internal/qqbot/image_edit_integration_test.go
+- backend/internal/qqbot/image_edit_test.go
+- backend/internal/qqbot/image_intent.go
+- backend/internal/qqbot/image_intent_eval_test.go
+- backend/internal/qqbot/image_intent_helpers_integration_test.go
+- backend/internal/qqbot/image_intent_integration_test.go
+- backend/internal/qqbot/image_intent_store.go
+- backend/internal/qqbot/image_intent_test.go
+- backend/internal/qqbot/image_output.go
+- backend/internal/qqbot/image_output_integration_test.go
+- backend/internal/qqbot/image_output_test.go
+- backend/internal/qqbot/image_progress_integration_test.go
+- backend/internal/qqbot/setup_image_integration_test.go
+- backend/internal/repository/batch_image_money_integration_test.go
+- backend/internal/repository/batch_image_owned_money.go
+- backend/internal/repository/batch_image_receipt.go
+- backend/internal/repository/batch_image_receipt_integration_test.go
+- backend/internal/repository/batch_image_snapshot_roundtrip_integration_test.go
+- backend/internal/service/batch_image_error_message_test.go
+- backend/internal/service/batch_image_legacy_receipt_test.go
+- backend/internal/service/batch_image_money_precision_test.go
+- backend/internal/service/image_intent_prefilter_test.go
+- backend/internal/service/image_task_error_message_test.go
+- backend/internal/service/image_usage_billing.go
+- backend/internal/service/image_usage_billing_test.go
+- backend/internal/service/openai_excel_bps_images.go
+- backend/internal/service/openai_excel_bps_images_e2e_test.go
+- backend/internal/service/openai_excel_bps_images_test.go
+- backend/internal/service/openai_image_routing.go
+- backend/internal/service/openai_image_routing_test.go
+- backend/internal/service/openai_images_allowlist.go
+- backend/internal/service/openai_images_allowlist_test.go
+- backend/internal/service/openai_images_billing_error_test.go
+- backend/internal/service/openai_images_form_compat_test.go
+- backend/internal/service/pr885_images_refresh_test.go
+- backend/migrations/305_batch_image_owned_money.sql
+- docs/OPENAI_IMAGE_ACCOUNT_ROUTING.md
+- docs/extra-image-models.md
+- docs/features/image-usage-billing.md
+- docs/image-edit-form-compat.md
+- docs/screenshots/image-usage/README.md
+- docs/screenshots/image-usage/manifest.json
+- frontend/src/api/__tests__/batchImage.panel.spec.ts
+- frontend/src/components/account/ExtraImageModelsField.vue
+- frontend/src/components/admin/qqbot/QQBotImageAISettings.vue
+- frontend/src/i18n/locales/en/imageUsage.ts
+- frontend/src/i18n/locales/zh/imageUsage.ts
+- frontend/src/utils/extraImageModels.ts
+
+### 验证和累计边界
+
+前端支付/签到 26 套件 368 项通过；付款结果、智力详情及 i18n 完整性/编译/HTML 安全另 5 套件 40 项通过。类型检查通过，定向 ESLint 通过；Go 6503 文件语法通过。功能排除检查通过，upstream 辅助回归共 125 项（2 项跳过）通过。后端定向回归结果在下方收尾补记；没有把旧阶段结果冒充本轮通过。真实索引 stages 完整保持，临时索引与独立对象目录内进行冲突标记、空白及累计树检查，未执行 git add。
+
+累计保留风险包括：API Key 摘要认证和旧槽位/outbox 读者混跑不兼容；旧 324/390/398 已删除遥测无法由后来的归档恢复；VM 353/404/405 部分出口状态需对照归档；丢失 Redis 队列的历史批量和旧 fork 供应商任务可能无法自动结算；利润快照故障 fail-open；视觉裁判失败可能默认通过；IPv6 状态回滚/重叠段可复用出口；EasyPay/充值券迟到款及 QQ 历史奖励需人工处理；邮箱黑名单缓存/首次失败放行、环境代理最终 DNS 和持有效视觉 URL 可访问边界；严格票据拒绝后上游费用、有限 usage 排水和 quota flusher 旧快照重写；有限通知队列与持久加密密钥。新增 USDT 有限金额冷却无法识别旧二维码发起的新转账，冷却后可能误归新单；独立数据库共用同一收款地址无法共享预约锁；旧 writer 不遵守新冷却，升级时需停止混跑；错额或过期/取消后到账及超过有界历史查询预算的入金需人工核对。这些具体产品边界仍须在最终报告列明。
+
+本轮未 fetch、暂存、commit、push、打 tag、发布或重启服务；服务 VERSION 保持 2026.10.23。FORK_VERSION 是第二上游来源版本元数据，不代表本项目发布新版本。
+
+本轮收尾验证：USDT/充值策略/实例报价/Stripe 费率/脱敏/Live/智力数字提取/审计白名单服务定向集合通过，新增付款结果币种回归通过；provider 配置/匹配纯单元通过；QQ/迁移定向集合通过；cmd/server 与中间件编译通过；支付包 go vet 通过；checksum 兼容及迁移执行模式回归通过。前端完整生产 Vite 构建通过（1997 模块），全部本阶段变更前端文件 ESLint 通过。已运行的范围不是全量后端/数据库集成验收：需要监听端口的 HTTP/miniredis 用例因沙箱 socket 限制未完成，数据库用例无专属 DSN 时跳过；外层仍须执行完整验证。这些执行限制不列入产品 risks。真实冲突标记为零、gofmt 无差异，真实 34 个冲突文件的多阶段索引逐字节保持；UU 状态留给外层临时索引验收后暂存。
+
+## 2026-12-02 第三上游集中冲突修复（第 1/3 轮）
+
+接手 HEAD=0b4ad07fa3，MERGE_HEAD=ranxi/production=bb0f93d0f4；origin/main=353740c8f7、upstream/main=667902572f、overdraft/sub2api-custom=a9b59ffd0b。读取本地三个上游提交记录、20 个冲突文件的双方版本和本次自动合并差异，继续此前两阶段的累计审查。累计窗口仍从已发布 v2026.10.23=23fd587350eb02645d5cac41796f837b2fb957a5 开始，三个上游去重 4954 个非合并提交，不把前两阶段尚未发布的更新排除在本次报告之外。
+
+文本及语义处理：
+
+- OAuth 刷新候选同时支持 quality_paused 和受结构化事件约束的 OpenAI 401 恢复。请求内刷新仍拒绝非 active；后台质量暂停只续凭据，不恢复调度；401 恢复保留事件、凭据、代理 CAS，必须刷新后通过 fresh models 验证才能清除错误。集成用例增加两个选择开关的四种组合，防止其中一项覆盖另一项。
+- WS 回程融合恢复标记过滤与工具名恢复、原生元数据 ETag 改写；保留接收帧时钟和写前准入回调。握手配额分支保留本项目 429 额外重试耗尽参数；完整历史换号只处理明确的凭据/配额拒绝，保留客户端断线、显式禁止重放、节点续接及区域计费限制。合并后的统一 defer 保留已构造的当前轮重放载荷，包括显式 nil 的不可重放载荷，不覆盖管理员规则重试。透传配额分支必须存在已发送的活动轮次，防止重放已完成请求；已观察的失败用量独立结算，避免覆盖此前成功轮次或计入未发送轮次。
+- 错误请求列表保留本项目 upstream-detail 判定和脱敏，同时合入余额不足 hide/collapse、分页前折叠及四维分布。设置增量保留前值和校验，并接入现有 settingsLocation；保留已退役的全文功能搜索删除，不引入缺失的 featureSearch 依赖。
+- 保留第二上游 Binance USDT/费率/签到及支付恢复，本次合入第三上游 BEpusdt C2C 来源、手动锁定、固定调整、报价来源隔离和非正结果阻断。新面板使用现有表单组件；本项目新功能徽标保持退役，新增测试验证匿名及不同用户的设置操作不修改历史偏好。
+- 保留第三上游 AI 运维只读证据、管理员兜底策略/事件/成本确认调查、容量确认和 outbox 原子调度；保持 full admin 与观察者边界、区域拓扑拒绝、版本/余额/归属/预算检查。保留 Claude 上下文拒绝透传规则和最终错误证据、供应商钱包读成功而消费采集失败时的余额、停用探针历史失败与实时余额状态区分。
+
+排除核对：上一节列出的 62 个 fork 生图专属路径及两个共享账号池专属路径逐个复核，候选均不存在。当前 setting_handler_update.go 冲突消除了 ExcelBPSImageMaxImages/MaxTotalMiB/StorageMiB/StorageEntries/TTLMinutes/MaxRequests 的重复接线，并合入 ErrorRequestsBalanceMode；这些字段属于视觉输入的图片转换、暂存和请求并发限制，现有定义、校验、增量更新与回读均保留，不应归类为 fork 生图配置；中英文 locales/*/index.ts 不引入 imageUsage 和重复 coupon。settingsSearch.ts 及其测试保持本项目退役状态，其 fork 生图搜索入口不复活。既有 Excel/BPS 图片输入限制与协议设置继续保留，不按旧字段名误删视觉输入。QQ 不注册生成/编辑工具。对 openai_images.go、openai_images_responses.go、openai_image_size_routing.go 和 handler/openai_images.go 逐段比较主上游，差异仍限于本项目通用并发、准入、质量、严格分层/利润、端点排除和 HTTP2 恢复；主上游普通生图/编辑、异步单图和批量任务运行时、路由、权限、队列、计费继续保留。39 个原生批量专属文件和 7 个异步任务专属文件逐字节等于主上游。
+
+数据库：354 份已发布 SQL 原文及 17 条历史 checksum 规则参数完整保留，历史批量 159–169/187/234 及数据/冻结余额不改。本轮第三上游新增 404_ai_ops_emergency.sql 与既有 404 前缀冲突，改为未占用的 417_ai_ops_emergency.sql，文档引用同步更新；仅新增策略/事件表和索引，不修改历史文件、不执行破坏性 DDL。第二上游既有 416 与此前 406–415 依赖适配保持。没有执行数据库操作。
+
+累计保留的具体边界沿用上节：摘要认证/槽位/outbox 升级混跑；已执行旧退役迁移的遥测和部分 VM/代理状态恢复依赖归档；Redis 队列丢失或旧 fork 已提交任务的人工结算；利润配置 fail-open、视觉裁判失败放行、IPv6 状态回滚/重叠地址复用；支付迟到、金额冷却后旧二维码付款归属及独立数据库同地址预约不互斥；邮箱黑名单缓存/初次读失败放行、出站代理最终 DNS 和视觉 URL 持有者边界；票据拒绝后的上游成本、有限断连 usage 排水、quota flusher 旧快照覆盖重置及脏集补写丢失；QQ 迟到奖励/退款不追回；有限通知队列和凭据加密密钥持久化。新增 AI 应急证据只证明配置与近期观察，实际流量仍经过实时准入；传播确认只检查调度缓存，不能证明每一节点均已更新，事件历史暂无自动保留清理。没有把执行环境或未启动的远程 CI 记为合并风险。
+
+本轮没有 fetch、git add、commit、push、打 tag、发布或重启服务。真实索引 stages 保留，独立临时索引及对象目录在 /tmp/dec02-ranxi/，供外层验收后暂存。VERSION 保持 2026.10.23，没有发布新版本。验证结果另补记如下。
+
+验证补记：功能排除检查和 12 项排除回归通过；发布恢复辅助 6 项通过。前端首轮 12 套件 217 项断言通过（其后缓存写入受限，复验使用禁用缓存）；最终相关 11 套件 85 项通过，完整类型检查和全部本轮前端变更 37 文件 ESLint 通过。仓储 OAuth 候选查询/应急及管理员错误设置定向单测通过，WS relay 和 BEpusdt 汇率策略单元通过。Go 全树语法、变更文件 gofmt、真实冲突标记、独立临时索引空白与索引保留检查通过。完整后端/数据库集成与全量安全验收由外层执行；未把阶段记录或环境限制当作本轮验收通过或产品风险。服务层与生产构建收尾结果在下文补记。
+
+收尾构建：最终生产 Vite 构建通过，转换 2010 模块（3m50s）；最终完整类型检查与 37 文件 ESLint 通过。临时依赖链接已移除，未将构建产物写入仓库。
+
+服务定向收尾：使用完整生产服务 GoFiles 加四个原始测试文件（Issue1126 历史、配额用量、AI 应急资格、Claude 上下文拒绝）运行，结果通过（command-line-arguments，0.139s）。此前大 unit 集合编译未完成，未将其报告为通过。新增四组合数据库用例保留供外层真实数据库集成验收。
+
+累计支付文案补正：中英文 USDT 安全提示原来宣称金额永久不复用，与本次保留的有限冷却实现不符；改为明确冷却后可能复用、禁止再次支付旧二维码及异常到账需人工核对。未改变支付匹配逻辑或既有金额冷却策略。
+
+最终交付补记：支付提示修正后，中英文完整性/消息编译/HTML 安全 3 套件 12 项及对应 ESLint 复验通过。最终临时索引累计差异为 7853 文件、1098136 行增加、55443 行删除（此补记前），空白/冲突/已发布 SQL/checksum/原生图片比较通过。服务全生产代码加四个原始测试文件定向通过；管理员大 unit 扩展集合编译未完成已停止，不声称该扩展集合通过。真实 HEAD、MERGE_HEAD 和双方索引 stages 保持，新增 417 迁移留作未暂存文件，临时依赖链接已清理；最终决策 JSON 已通过仓库 schema。
+
+## 2026-12-02 最终三上游兼容审查（第 1/3 轮）
+
+接手候选 `HEAD=1b7d6b17ab`，三个上游已在前阶段合并；本轮没有再次合并、fetch 或操作真实索引。复核基准为 `origin/main=353740c8f7`，主上游 `667902572f`、第二上游 `a9b59ffd0b`、第三上游 `bb0f93d0f4` 均为候选祖先。已发布累计基准仍为 `v2026.10.23=23fd587350eb02645d5cac41796f837b2fb957a5`；主、第二、第三上游分别可达 499、585、4368 个非合并提交，去重为 4954 个，覆盖此前合入但尚未发布的整个窗口。候选累计涉及 7853 个文件。
+
+### 最终归属与冲突结论
+
+- 没有剩余文本冲突；逐文件扫描真实工作树没有冲突标记。继续保留此前各阶段对支付/签到、OAuth 质量暂停和认证恢复、WS 重放和用量、安全审查、错误分析、AI 运维权限与调度事务的融合，不用任一上游覆盖共用文件。
+- 主上游普通生成、编辑、异步单图及批量生图完整保留。原生批量和异步专属集合 46 个文件逐字节等于当前主上游；完整批量专属集合及共用文件接线另外通过排除检查器验证。普通图片四个共用文件与主上游的差异限于 API Key 并发、准入、账号健康、严格分层/利润、Excel 原生生成端点拒绝和通用 HTTP2 恢复。
+- 额外按生成端点及 image_generation 标识检索主上游差异，复核分组 DTO、RequestModelFields、API Key 队列、Responses 内容观测、BPS 工具适配、WS 历史、能力丢失判定、UseKeyModal 和 GroupsView。保留的是原生权限、通用安全/监控/历史或客户端配置；BPS 对不支持的 hosted 图片工具仍拒绝或回退原生链路，没有新增 fork 生成端点、队列或计费。分组批量折扣/冻结参数仅调整声明位置，定义和保存接线保持。
+- 纠正上一阶段报告中的来源归类：`setting_handler_update.go` 的 `ExcelBPSImageMaxImages/MaxTotalMiB/StorageMiB/StorageEntries/TTLMinutes/MaxRequests` 是视觉输入中转限制，定义、校验、增量更新及回读完整保留；此前处理的是重复接线。该文件不列入本轮生图二开排除清单。`basispoints/images.go`、图片暂存及 `/api/bps-images/:token` 提供视觉输入，不是生成或编辑服务。
+- 上一阶段列出的 62 个 fork 生图专属文件继续不存在；已退役的 `frontend/src/utils/settingsSearch.ts` 及对应测试也没有复活其中的 fork 生图入口。中英文 `locales/*/index.ts` 排除 `imageUsage` 接线，保留其余文案。最终清单区分这 64 个不存在的路径与两个仍存在的共用语言入口。主上游原生文件不列为排除路径。
+- 共享账号池专属 `backend/migrations/255_retire_shared_account_pool.sql` 和 `backend/migrations/retire_shared_account_pool_integration_test.go` 继续排除；全树扫描没有重新引入其页面、API、调度、计费、权限或迁移。普通账号池、代理池及供应商钱包保持。
+- `302_qq_bot_image_intent.sql` 保持既有 SQL 身份和校验和；runner 的特例仅供未执行该迁移的数据库保留视觉历史来源字段，避免创建 fork 生成计划。已经执行的历史表和记录不删除。
+
+### 数据库和保留功能
+
+354 份已发布 SQL 原文、17 条历史 checksum 兼容规则参数复核不变，批量历史 159–169/187/234、记录及冻结余额保持。累计现有 604 份 SQL；相对 origin/main 新增的八份迁移均无编号冲突，签到采用 416、AI 应急采用 417，此前 406–415 重编号与依赖适配保持。检查新增迁移未发现删除历史批量记录或冻结余额的 DDL；没有执行数据库操作。
+
+累计保留第二上游的质量恢复、严格分层、利润控制、Codex/Excel/BPS/Mihomo 非生图、普通代理池、QQ 非生图、订单/发票/充值券及 Binance USDT、签到资格/计数；保留第三上游的 DeepSeek 工具和文件归属、视觉输入、多分组授权、区域签名快照、SLA、免费层统计、MCP OAuth、Grok 视频、BEpusdt 与 C2C 汇率、认证恢复、安全历史重放、错误请求分析及 AI 运维。AI 运维仍限定完整管理员，观察者与限权 Key 拒绝；备用启用保留版本、余额、归属、预算、拓扑和原子 outbox 检查。支付保留实例费率、原订单报价快照、回执唯一、防重和履约恢复。
+
+### 累计仍存的具体产品边界
+
+以下来自整个未发布窗口，不能因本日没有再次修改相应实现而省略：
+
+- API Key 摘要认证不能与旧明文节点混跑；旧槽位 TTL/outbox 读者混跑或回滚可提前清理租约或停止事件补偿。
+- 已执行旧 324/390/398 且无完整备份的遥测不能由后续归档恢复；353 及旧 404/405 的部分 VM/代理出口状态仍需核对归档。
+- 丢失 Redis 队列的历史批量或旧 fork 已提交但未终结的供应商任务可能无法自动结算，冻结余额需对账。
+- 利润快照读取失败继续 fail-open；HTML 成功而视觉裁判缺失或失败可能放行未有效判定的账号。
+- IPv6 分配状态回滚或重叠地址段可能复用出口，破坏账号出口隔离。
+- USDT 冷却后可复用金额，旧二维码发起的新转账可能归入新订单；独立数据库共用地址不共享预约锁，旧 writer 不遵守冷却；错额、迟到和超过历史扫描预算的到账仍需人工核对。
+- EasyPay/充值券迟到款可能需人工履约；QQ 已发奖励不随退款追回，日期游标之前的迟到达标不补奖，删除重建任务会重算资格。
+- 邮箱黑名单跨实例有缓存传播窗口，首次读失败放行；代理最终 DNS 及有效视觉 URL 的持有者访问仍依赖出口和资源服务边界。
+- 严格票据拒绝不能撤销已发生的上游费用；有限断连排水可遗漏迟到 usage；quota flusher 旧快照与管理员重置交错可覆盖新窗口，脏集回填再次失败可遗漏数据库镜像补写。
+- 通知队列满载或关闭可丢通知；原凭据加密密钥丢失或跨节点不一致会使授权材料无法解密。
+- AI 应急传播只核对调度缓存，不能证明全部节点已更新；配置及近期余额不代替实时请求准入，事件历史尚无自动保留清理。
+
+本轮仅修正归属报告并补充最终审查证据，不改变运行时功能、权限或计费策略。未暂存、提交、推送、打标签、发布或重启服务；版本仍为 2026.10.23。本轮验证证据保存在 `/tmp/dec02-final-review/`，最终结果另补记。
+
+最终验证补记：本轮功能排除检查、12 项排除回归、3 项审计输出和 19 项发布辅助回归通过；前端 10 套件 93 项及完整类型检查通过。原始迁移 runner 源码及 checksum/执行模式用例通过；支付包和 provider 定向检查、USDT 配置及精确回执匹配用例通过。未使用定向结果冒充全量后端或真实数据库升级验收。真实工作树冲突标记为零，临时索引空白检查通过，真实索引及所有引用保持；临时前端依赖链接已清除，只有本审查文档留有未暂存修改。
+
+验证范围补充：扩大仓储 unit 集合未完成编译已主动停止，不计为通过；本轮迁移源码独立集合和上述支付/前端结果均为实际运行通过。完整后端、真实数据库空库/升级集成、安全审计和生产构建仍由外层完整验证收集结果，本轮不据此增加产品风险或阻断兼容审查。
+
+## 2026-12-02 全量验证集中修复（第 1/3 轮）
+
+接手候选 `6f376a6344`。已读取普通测试、unit、integration 与 golangci-lint 四份独立失败日志，前三项去重共 26 个失败测试；静态检查共 13 项。没有再次 fetch 或合并，没有操作真实索引、提交、推送、标签、发布或服务。
+
+- 生产边界：阻止明确的 HTTP/2 peer reset 在收到响应头前重放，继续保留其它连接中断的既有单次恢复；补回模型限流的恢复时间响应头，只为容量耗尽透传合法短期提示，其它错误沿用主上游 429 提示策略和 300 秒默认上限。compact 只转换已知独立上下文或 Codex Apps 来源，不把任意 `agent` 工具名转成用户文本，保留真实调用 ID 和原始 HTTP 来源校验。
+- 调度与 Redis：受主分组约束的 Gemini 请求不能转为全平台查询；无约束的 simple 模式仍按既有全平台策略执行。历史正分组快照按原分组读取，不因 simple 模式填入其它分组账号。变化的 metadata 继续采用 Redis 6 兼容 GETSET，保留 WRONGTYPE 原值、全局修订号和失败后不激活新版本的边界；快照发布前清理历史 metadata TTL，未变化载荷仍不重写。最后使用时间的独立键保持不变。
+- 夹具同步：错误日志查询补入前置折叠计数；审计 IPv6 测试使用生产代理客户端的实际池参数；WS ETag 夹具补齐所认证分组的账号归属；WS 模型失败对比主上游的字符串 input 规范化；独立回合换号用例显式关闭同账号 429 重试，避免默认五次重试掩盖所测边界。配额手动重置新增的额度查询计入代理请求数；禁用可选会话头不再误要求禁用强制 Codex 身份。Gemini 4 Argon 的旧用例同步主上游现行 4/20/0.2 美元每百万 token 定价，实际计费与价格资源不改。
+- lint：检查/显式处理 HTTP body 和 SQL rows 的关闭结果，调整错误文本与嵌入字段调用，删除被现有后台生命周期取代的未使用方法/字段。Binance UID 新建订单继续拒绝，删除已失去生产调用的旧报价函数；保留历史报价快照、订单、收据、防重和对账，不恢复退役的支付入口。
+
+逐项检查与本轮修改不涉及 fork 生图或共享账号池接线；既有排除路径清单继续有效，没有新增排除路径，也没有未解决文本冲突。按当前 `upstream/main` 执行功能排除检查与 12 项规则回归通过，46 个主上游原生图片专属文件逐字节一致。354 份已发布 SQL 原文及原 runner 的 38 个 checksum 字面值全部保留；本轮未改迁移文件或 runner。主上游普通生图、编辑、异步单图和批量生成保持。
+
+Release 工作流、归档、校验和、提交绑定及更新清单 19 项回归通过，未发现发布配置或打包元数据需要修改。版本保持 `2026.10.23`，本轮未发布新版本。原始失败用例清单及本轮验证日志保存在 `/tmp/dec02-concentrated-repair/`；定向结果不替代外层脚本的完整验证，后端收尾结果另补记。
+
+收尾验证：完整生产服务源码配合原始定价用例通过（Argon 两个顶层用例及其全部子用例），原始调度批处理回归通过；支付 provider、QQ 与 apicompat 的 `go vet` 通过。独立上下文边界回归、Binance 历史收据匹配、迁移 checksum/执行模式回归均通过。用于缩小测试集合的临时日志夹具已移除；没有修改或跳过仓库中的测试来规避执行限制。
+
+完整后端包测试尝试未完成编译，已停止，不计为通过；补充 provider 整包测试中的 `TestEasyPayCreatePaymentKeepsUpstreamAbsoluteAndOpaqueValues` 因 `httptest` 无法监听本地端口（`socket: operation not permitted`）退出。需要本地监听的 WS/HTTP2/代理测试及真实 Redis 的 `TestIssue582SnapshotMemberUpdate`、`TestIssue582SnapshotWriteFailureKeepsActiveAndInvalidates` 留给外层完整环境复验，未删除其断言。本地 `golangci-lint` 二进制无法解码 Go 1.27.4 标准库的导出数据，报 `export data version 5 is greater than maximum supported version 4`（`internal/cpu`/`internal/goarch` 导入），因此不声称本轮完整 lint 通过；原清单的 13 项代码问题均已修正，未通过降低 Go 版本或禁用检查绕过工具限制。

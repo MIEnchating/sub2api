@@ -795,11 +795,12 @@ type GatewayFailureReason string
 // trigger account failover. Additive metadata keeps existing composite literals
 // source-compatible and preserves their legacy retry-next-account behavior.
 type UpstreamFailoverError struct {
-	strictFailoverReason     string // Explicit typed upstream event; never inferred from a synthetic status.
-	ObservedUpstreamStatus   int    // Actual upstream HTTP status; zero for locally synthesized failures.
-	Account429RetryExhausted bool   // 本请求对该账号的透明 429 额外重试预算已耗尽（仅诊断；后续仍执行官方流程）
-	ConfiguredRetryUnsafe    bool   // 已有上游用量时，不追加管理员配置的重试；官方故障转移决策保持独立
-	ConfiguredRetry          bool   // 管理员规则命中的流式错误，后续 WS turn 必须携带当前请求重放数据
+	strictFailoverReason             string // Explicit typed upstream event; never inferred from a synthetic status.
+	ObservedUpstreamStatus           int    // Actual upstream HTTP status; zero for locally synthesized failures.
+	Account429RetryExhausted         bool   // 本请求对该账号的透明 429 额外重试预算已耗尽（仅诊断；后续仍执行官方流程）
+	ConfiguredRetryUnsafe            bool   // 已有上游用量时，不追加管理员配置的重试；官方故障转移决策保持独立
+	ConfiguredRetry                  bool   // 管理员规则命中的流式错误，后续 WS turn 必须携带当前请求重放数据
+	openaiWSExplicitAccountRejection bool
 	// QuotaRejectedBeforeExecution is set after any provisional tool receipts are restored.
 	QuotaRejectedBeforeExecution bool
 	StatusCode                   int
@@ -824,6 +825,12 @@ type UpstreamFailoverError struct {
 	ClientStatusCode         int
 	ClientMessage            string
 	StreamFailedFrame        *OpenAIStreamFailedFrame // 触发本次 failover 的流内 failed/error 帧；耗尽时用于错误透传规则匹配
+	// ConnectionResetBeforeOutput marks a connection reset/EOF observed after the
+	// upstream connection was established and before any byte reached the client.
+	// The request body is replayable, so it may be retried once on the same
+	// account over a fresh connection; the reset is not an account failure and
+	// must not trigger sticky-session escape or a schedule-result failure.
+	ConnectionResetBeforeOutput bool
 }
 
 func (e *UpstreamFailoverError) Error() string {
@@ -1552,6 +1559,16 @@ func mixedListingModelAllowed(groupPlatform, model string) bool {
 	return groupPlatform == PlatformGemini && isAntigravityGeminiModel(model)
 }
 
+func (s *GatewayService) listModelCatalogAccounts(ctx context.Context, groupID *int64) ([]Account, error) {
+	if groupID != nil {
+		return s.accountRepo.ListSchedulableByGroupID(ctx, *groupID)
+	}
+	if s.cfg.SimpleModeGroupIsolationEnabled() {
+		return s.accountRepo.ListSchedulableUngroupedByPlatforms(ctx, domain.ConcretePlatformIDs())
+	}
+	return s.accountRepo.ListSchedulable(ctx)
+}
+
 func (s *GatewayService) GetAvailableModels(ctx context.Context, groupID *int64, platform string) []string {
 	legacy := s.cachedAvailableModels(ctx, groupID, platform)
 	catalog, err := s.readGatewayModelCatalog(ctx, groupID, platform)
@@ -1579,14 +1596,7 @@ func (s *GatewayService) cachedAvailableModels(ctx context.Context, groupID *int
 	}
 	modelsListCacheMissTotal.Add(1)
 
-	var accounts []Account
-	var err error
-
-	if groupID != nil {
-		accounts, err = s.accountRepo.ListSchedulableByGroupID(ctx, *groupID)
-	} else {
-		accounts, err = s.accountRepo.ListSchedulable(ctx)
-	}
+	accounts, err := s.listModelCatalogAccounts(ctx, groupID)
 
 	if err != nil || len(accounts) == 0 {
 		return nil
@@ -1784,13 +1794,7 @@ func (s *GatewayService) GetSchedulablePlatforms(ctx context.Context, groupID *i
 		return platforms
 	}
 
-	var accounts []Account
-	var err error
-	if groupID != nil {
-		accounts, err = s.accountRepo.ListSchedulableByGroupID(ctx, *groupID)
-	} else {
-		accounts, err = s.accountRepo.ListSchedulable(ctx)
-	}
+	accounts, err := s.listModelCatalogAccounts(ctx, groupID)
 	if err != nil {
 		return platforms
 	}

@@ -71,6 +71,12 @@ func generateRandomString(n int) string {
 }
 
 type CreateOrderRequest struct {
+	BinancePayRate  string
+	binancePayQuote *BinancePaymentDetails
+	USDTProviderID  int64
+	USDTNetwork     string
+	USDTRate        string
+	usdtQuote       *USDTOrderDetails
 	CouponID        int64
 	couponQuote     *CouponQuote
 	UserID          int64
@@ -93,6 +99,7 @@ type CreateOrderRequest struct {
 
 type CreateOrderResponse struct {
 	PaymentSubtype                string                          `json:"payment_subtype,omitempty"`
+	ReusedOrder                   bool                            `json:"reused_order,omitempty"`
 	OrderID                       int64                           `json:"order_id"`
 	Amount                        float64                         `json:"amount"`
 	PayAmount                     float64                         `json:"pay_amount"`
@@ -198,6 +205,7 @@ type PaymentService struct {
 	easyPayRecoveryMu        sync.Mutex
 	easyPayRecoveryAfter     int64
 	lottery                  *LotteryService
+	binanceRate              binancePayRateCache
 	providerMu               sync.Mutex
 	providersLoaded          bool
 	entClient                *dbent.Client

@@ -123,12 +123,6 @@ func TestOpenAIResponsesCompactStandaloneContextBoundary(t *testing.T) {
 					c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses/compact", strings.NewReader(string(body)))
 					c.Request.Header.Set("Content-Type", "application/json")
 					h.Responses(c)
-					if name == "editor_selection" {
-						require.Equal(t, http.StatusBadRequest, recorder.Code, recorder.Body.String())
-						require.Contains(t, recorder.Body.String(), "standalone agent context")
-						require.Zero(t, upstream.sends, "unrepresentable independent input must stop before any send")
-						return
-					}
 					require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
 					require.Equal(t, 1, upstream.sends)
 					require.Equal(t, "message", gjson.GetBytes(upstream.body, "input.0.type").String())
@@ -168,7 +162,7 @@ func TestNormalizeCodexPageContextPreservesHistoryAndOrder(t *testing.T) {
 	require.Equal(t, got, again)
 }
 
-func TestNormalizeCodexPageContextRecognizesOnlyKnownEnvelopes(t *testing.T) {
+func TestNormalizeCodexPageContextValidatesKnownEnvelopesAndPreservesUnknownTags(t *testing.T) {
 	tests := []struct {
 		name   string
 		tool   string
@@ -180,7 +174,7 @@ func TestNormalizeCodexPageContextRecognizesOnlyKnownEnvelopes(t *testing.T) {
 		{name: "snapshot", tool: "codex_apps_selected_page_part_1_of_1", output: "Companion Page snapshot part 1 of 1:\n{\"page_id\":null,\"document_view\":null}", change: true},
 		{name: "first chunk", tool: "codex_apps_selected_page_part_1_of_2", output: "Companion Page snapshot part 1 of 2:\n{\"document_view\":\"Example", change: true},
 		{name: "second chunk", tool: "codex_apps_selected_page_part_2_of_2", output: "Companion Page snapshot part 2 of 2:\n content\"}", change: true},
-		{name: "other tool", tool: "codex_apps_other", output: `{"page_id":null}`},
+		{name: "other tool", tool: "codex_apps_other", output: `{"page_id":null}`, change: true},
 		{name: "invalid open JSON", tool: "codex_apps_open_page", output: `{"page_id":null`},
 		{name: "missing page id", tool: "codex_apps_open_page", output: `{}`},
 		{name: "empty page id", tool: "codex_apps_open_page", output: `{"page_id":" "}`},
@@ -205,7 +199,11 @@ func TestNormalizeCodexPageContextRecognizesOnlyKnownEnvelopes(t *testing.T) {
 			got, changed := normalizeCodexUntrustedContext(body)
 			require.Equal(t, tt.change, changed)
 			if changed {
-				require.Equal(t, "<external_"+tt.tool+">\n"+tt.output.(string)+"\n</external_"+tt.tool+">", gjson.GetBytes(got, "input.0.content.0.text").String())
+				if tt.tool == "codex_apps_other" {
+					require.Equal(t, "<external_"+tt.tool+">"+tt.output.(string)+"</external_"+tt.tool+">", gjson.GetBytes(got, "input.0.content.0.text").String())
+				} else {
+					require.Equal(t, "<external_"+tt.tool+">\n"+tt.output.(string)+"\n</external_"+tt.tool+">", gjson.GetBytes(got, "input.0.content.0.text").String())
+				}
 			} else {
 				require.Equal(t, body, got)
 			}

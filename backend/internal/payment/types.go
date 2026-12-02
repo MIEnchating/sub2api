@@ -22,6 +22,8 @@ const (
 	TypeEasyPay      PaymentType = "easypay"
 	TypeAirwallex    PaymentType = "airwallex"
 	TypeBEpusdt      PaymentType = "bepusdt"
+	TypeBinancePay   PaymentType = "binance_pay"
+	TypeBinanceUSDT  PaymentType = "binance_usdt"
 )
 
 // Order status constants shared across payment and service layers.
@@ -103,6 +105,7 @@ func GetBasePaymentType(t string) string {
 
 // CreatePaymentRequest holds the parameters for creating a new payment.
 type CreatePaymentRequest struct {
+	LocalOrderID   int64  // Persisted order ID used by local hosted payment pages.
 	PaymentSubtype string // Selected Stripe sub-method, fixed before the intent amount is calculated.
 	OrderID        string // Internal order ID
 	Amount         string // 支付金额，按服务商实例配置的币种解释
@@ -211,6 +214,7 @@ type RefundResponse struct {
 // InstanceSelection holds the selected provider instance and its decrypted config.
 type InstanceSelection struct {
 	Quote          *InstanceQuote
+	ConfigRevision string // Optional hash of stored config for transactional preflight validation.
 	InstanceID     string
 	ProviderKey    string // Provider key of the selected instance (e.g. "alipay", "easypay")
 	Config         map[string]string
@@ -264,4 +268,20 @@ type CancelableProvider interface {
 // derived from provider configuration for snapshot consistency checks.
 type MerchantIdentityProvider interface {
 	MerchantIdentityMetadata() map[string]string
+}
+
+// OrderQueryProvider supports reconciliation without an upstream merchant order.
+type OrderQueryRequest struct {
+	// Fresh requires a new upstream read before an explicit cancellation.
+	Fresh      bool
+	ReceiverID string
+	Network    string
+	Address    string
+	OrderID    string
+	Amount     string
+	CreatedAt  time.Time
+	ExpiresAt  time.Time
+}
+type OrderQueryProvider interface {
+	QueryPaymentOrder(context.Context, OrderQueryRequest) (*QueryOrderResponse, error)
 }

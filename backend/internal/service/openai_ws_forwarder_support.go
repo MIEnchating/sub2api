@@ -739,7 +739,7 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 		clearBinding()
 		return 0, nil, "", nil
 	}
-	if primaryOnly && !s.openAIAccountMatchesRequestGroup(ctx, account, groupID) {
+	if (primaryOnly && !s.openAIAccountMatchesRequestGroup(ctx, account, groupID)) || (s.cfg.SimpleModeGroupIsolationEnabled() && !account.matchesSchedulingGroup(groupID)) {
 		return 0, nil, "", nil
 	}
 	// OAuth/SetupToken continuation state lives on the WSv2 session and cannot

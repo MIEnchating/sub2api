@@ -23,20 +23,24 @@ import (
 
 // SelectAccount 选择账号（粘性会话+优先级）
 func (s *GatewayService) SelectAccount(ctx context.Context, groupID *int64, sessionHash string) (*Account, error) {
+	ctx = withSelectionGroupScope(ctx, groupID)
 	return s.SelectAccountForModel(ctx, groupID, sessionHash, "")
 }
 
 // SelectAccountForModel 选择支持指定模型的账号（粘性会话+优先级+模型映射）
 func (s *GatewayService) SelectAccountForModel(ctx context.Context, groupID *int64, sessionHash string, requestedModel string) (*Account, error) {
+	ctx = withSelectionGroupScope(ctx, groupID)
 	return s.SelectAccountForModelWithExclusions(ctx, groupID, sessionHash, requestedModel, nil)
 }
 
 func (s *GatewayService) SelectAccountForTokenCount(ctx context.Context, groupID *int64, sessionHash string, model string) (*Account, error) {
+	ctx = withSelectionGroupScope(ctx, groupID)
 	return s.SelectAccountForModel(withoutPerformanceTrials(ctx), groupID, sessionHash, model)
 }
 
 // SelectAccountForModelWithExclusions selects an account supporting the requested model while excluding specified accounts.
 func (s *GatewayService) SelectAccountForModelWithExclusions(ctx context.Context, groupID *int64, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}) (*Account, error) {
+	ctx = withSelectionGroupScope(ctx, groupID)
 	groupID = riskRoutingGroupID(ctx, groupID)
 	return selectAccountWithAPIKeyGroupFallback(ctx, groupID, requestedModel, func(selectionCtx context.Context, selectedGroupID *int64) (*Account, error) {
 		return s.selectAccountForModelWithExclusionsInGroup(selectionCtx, selectedGroupID, sessionHash, requestedModel, excludedIDs)
@@ -44,6 +48,7 @@ func (s *GatewayService) SelectAccountForModelWithExclusions(ctx context.Context
 }
 
 func (s *GatewayService) selectAccountForModelWithExclusionsInGroup(ctx context.Context, groupID *int64, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}) (selected *Account, selectionErr error) {
+	ctx = withSelectionGroupScope(ctx, groupID)
 	defer func() { selectionErr = strictFailoverSelectionError(ctx, selectionErr) }()
 	// 优先检查 context 中的强制平台（/antigravity 路由）
 	var platform string
@@ -102,7 +107,7 @@ func (s *GatewayService) selectAccountForModelWithExclusionsInGroup(ctx context.
 		if err != nil {
 			return nil, err
 		}
-		return s.hydrateSelectedAccount(ctx, account)
+		return s.hydrateSelectedAccount(withSelectionGroupScope(ctx, groupID), account)
 	}
 
 	// antigravity 分组、强制平台模式或无分组使用单平台选择
@@ -111,13 +116,14 @@ func (s *GatewayService) selectAccountForModelWithExclusionsInGroup(ctx context.
 	if err != nil {
 		return nil, err
 	}
-	return s.hydrateSelectedAccount(ctx, account)
+	return s.hydrateSelectedAccount(withSelectionGroupScope(ctx, groupID), account)
 }
 
 // SelectAccountWithLoadAwareness selects account with load-awareness and wait plan.
 // metadataUserID: 用于客户端亲和调度，从中提取客户端 ID
 // sub2apiUserID: 系统用户 ID，用于二维亲和调度
 func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, groupID *int64, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}, metadataUserID string, sub2apiUserID int64) (*AccountSelectionResult, error) {
+	ctx = withSelectionGroupScope(ctx, groupID)
 	groupID = riskRoutingGroupID(ctx, groupID)
 	return selectWithGroupFallback(ctx, groupID, requestedModel, s.resolveGroupByID,
 		func(selectionCtx context.Context, id *int64) (*AccountSelectionResult, error) {
@@ -126,6 +132,7 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 }
 
 func (s *GatewayService) selectAccountWithLoadAwareness(ctx context.Context, groupID *int64, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}, metadataUserID string, sub2apiUserID int64) (selection *AccountSelectionResult, selectionErr error) {
+	ctx = withSelectionGroupScope(ctx, groupID)
 	defer func() { selectionErr = strictFailoverSelectionError(ctx, selectionErr) }()
 	ctx = withRequestedRoutingModel(ctx, requestedModel)
 	// 调试日志：记录调度入口参数
@@ -223,7 +230,7 @@ func (s *GatewayService) selectAccountWithLoadAwareness(ctx context.Context, gro
 					localExcluded[account.ID] = struct{}{} // 排除此账号
 					continue                               // 重新选择
 				}
-				return s.newSelectionResult(ctx, account, true, result.ReleaseFunc, nil)
+				return s.newSelectionResult(withSelectionGroupScope(ctx, groupID), account, true, result.ReleaseFunc, nil)
 			}
 
 			// 对于等待计划的情况，也需要先检查会话限制
@@ -235,7 +242,7 @@ func (s *GatewayService) selectAccountWithLoadAwareness(ctx context.Context, gro
 			if stickyAccountID > 0 && stickyAccountID == account.ID && s.concurrencyService != nil {
 				waitingCount, _ := s.concurrencyService.GetAccountWaitingCount(ctx, account.ID)
 				if waitingCount < cfg.StickySessionMaxWaiting {
-					return s.newSelectionResult(ctx, account, false, nil, &AccountWaitPlan{
+					return s.newSelectionResult(withSelectionGroupScope(ctx, groupID), account, false, nil, &AccountWaitPlan{
 						AccountID:      account.ID,
 						MaxConcurrency: account.Concurrency,
 						Timeout:        cfg.StickySessionWaitTimeout,
@@ -243,7 +250,7 @@ func (s *GatewayService) selectAccountWithLoadAwareness(ctx context.Context, gro
 					})
 				}
 			}
-			return s.newSelectionResult(ctx, account, false, nil, &AccountWaitPlan{
+			return s.newSelectionResult(withSelectionGroupScope(ctx, groupID), account, false, nil, &AccountWaitPlan{
 				AccountID:      account.ID,
 				MaxConcurrency: account.Concurrency,
 				Timeout:        cfg.FallbackWaitTimeout,
@@ -447,7 +454,7 @@ func (s *GatewayService) selectAccountWithLoadAwareness(ctx context.Context, gro
 									if s.debugModelRoutingEnabled() {
 										logger.LegacyPrintf("service.gateway", "[ModelRoutingDebug] routed sticky hit: group_id=%v model=%s session=%s account=%d", derefGroupID(groupID), requestedModel, shortSessionHash(sessionHash), stickyAccountID)
 									}
-									return s.newSelectionResult(ctx, stickyAccount, true, result.ReleaseFunc, nil)
+									return s.newSelectionResult(withSelectionGroupScope(ctx, groupID), stickyAccount, true, result.ReleaseFunc, nil)
 								}
 							}
 
@@ -462,7 +469,7 @@ func (s *GatewayService) selectAccountWithLoadAwareness(ctx context.Context, gro
 										// 必须走 newSelectionResult 以 hydrate 账号凭证：
 										// 调度快照中的账号是精简版（OAuth token 等被剥离），
 										// 直接返回会导致后续转发缺少凭证而鉴权失败。
-										return s.newSelectionResult(ctx, stickyAccount, false, nil, &AccountWaitPlan{
+										return s.newSelectionResult(withSelectionGroupScope(ctx, groupID), stickyAccount, false, nil, &AccountWaitPlan{
 											AccountID:      stickyAccountID,
 											MaxConcurrency: stickyAccount.Concurrency,
 											Timeout:        cfg.StickySessionWaitTimeout,
@@ -560,7 +567,7 @@ func (s *GatewayService) selectAccountWithLoadAwareness(ctx context.Context, gro
 						if s.debugModelRoutingEnabled() {
 							logger.LegacyPrintf("service.gateway", "[ModelRoutingDebug] routed select: group_id=%v model=%s session=%s account=%d", derefGroupID(groupID), requestedModel, shortSessionHash(sessionHash), item.account.ID)
 						}
-						return s.newSelectionResult(ctx, item.account, true, result.ReleaseFunc, nil)
+						return s.newSelectionResult(withSelectionGroupScope(ctx, groupID), item.account, true, result.ReleaseFunc, nil)
 					}
 				}
 
@@ -573,7 +580,7 @@ func (s *GatewayService) selectAccountWithLoadAwareness(ctx context.Context, gro
 					if s.debugModelRoutingEnabled() {
 						logger.LegacyPrintf("service.gateway", "[ModelRoutingDebug] routed wait: group_id=%v model=%s session=%s account=%d", derefGroupID(groupID), requestedModel, shortSessionHash(sessionHash), item.account.ID)
 					}
-					return s.newSelectionResult(ctx, item.account, false, nil, &AccountWaitPlan{
+					return s.newSelectionResult(withSelectionGroupScope(ctx, groupID), item.account, false, nil, &AccountWaitPlan{
 						AccountID:      item.account.ID,
 						MaxConcurrency: item.account.Concurrency,
 						Timeout:        cfg.StickySessionWaitTimeout,
@@ -652,7 +659,7 @@ func (s *GatewayService) selectAccountWithLoadAwareness(ctx context.Context, gro
 							if s.cache != nil {
 								_ = s.cache.RefreshSessionTTL(ctx, derefGroupID(groupID), sessionHash, stickySessionTTL)
 							}
-							return s.newSelectionResult(ctx, account, true, result.ReleaseFunc, nil)
+							return s.newSelectionResult(withSelectionGroupScope(ctx, groupID), account, true, result.ReleaseFunc, nil)
 						}
 					} else {
 						slog.Debug("sticky.layer1_5_no_routing_slot_busy",
@@ -672,7 +679,7 @@ func (s *GatewayService) selectAccountWithLoadAwareness(ctx context.Context, gro
 								"session", shortSessionHash(sessionHash),
 								"result", "wait_plan",
 							)
-							return s.newSelectionResult(ctx, account, false, nil, &AccountWaitPlan{
+							return s.newSelectionResult(withSelectionGroupScope(ctx, groupID), account, false, nil, &AccountWaitPlan{
 								AccountID:      accountID,
 								MaxConcurrency: account.Concurrency,
 								Timeout:        cfg.StickySessionWaitTimeout,
@@ -827,7 +834,7 @@ func (s *GatewayService) selectAccountWithLoadAwareness(ctx context.Context, gro
 					if sessionHash != "" && s.cache != nil {
 						_ = s.bindGatewayStickySessionDuringSelection(ctx, groupID, sessionHash, selected.account)
 					}
-					return s.newSelectionResult(ctx, selected.account, true, result.ReleaseFunc, nil)
+					return s.newSelectionResult(withSelectionGroupScope(ctx, groupID), selected.account, true, result.ReleaseFunc, nil)
 				}
 			}
 
@@ -850,7 +857,7 @@ func (s *GatewayService) selectAccountWithLoadAwareness(ctx context.Context, gro
 		if !s.checkAndRegisterSession(ctx, acc, sessionHash) {
 			continue // 会话限制已满，尝试下一个账号
 		}
-		return s.newSelectionResult(ctx, acc, false, nil, &AccountWaitPlan{
+		return s.newSelectionResult(withSelectionGroupScope(ctx, groupID), acc, false, nil, &AccountWaitPlan{
 			AccountID:      acc.ID,
 			MaxConcurrency: acc.Concurrency,
 			Timeout:        cfg.FallbackWaitTimeout,
@@ -875,7 +882,7 @@ func (s *GatewayService) tryAcquireByLegacyOrder(ctx context.Context, candidates
 			if sessionHash != "" && s.cache != nil {
 				_ = s.bindGatewayStickySessionDuringSelection(ctx, groupID, sessionHash, acc)
 			}
-			selection, err := s.newSelectionResult(ctx, acc, true, result.ReleaseFunc, nil)
+			selection, err := s.newSelectionResult(withSelectionGroupScope(ctx, groupID), acc, true, result.ReleaseFunc, nil)
 			if err != nil {
 				return nil, false, err
 			}
@@ -966,6 +973,7 @@ func modelRoutingAppliesToTargetPlatform(targetPlatform string) bool {
 }
 
 func (s *GatewayService) routingAccountIDsForRequest(ctx context.Context, groupID *int64, requestedModel string, platform string) []int64 {
+	ctx = withSelectionGroupScope(ctx, groupID)
 	if groupID == nil || requestedModel == "" || !modelRoutingAppliesToTargetPlatform(platform) {
 		return nil
 	}
@@ -993,6 +1001,7 @@ func (s *GatewayService) routingAccountIDsForRequest(ctx context.Context, groupI
 }
 
 func (s *GatewayService) resolveGatewayGroup(ctx context.Context, groupID *int64) (*Group, *int64, error) {
+	ctx = withSelectionGroupScope(ctx, groupID)
 	if primary, restricted := primaryOnlyGroupFromContext(ctx); restricted && (groupID == nil || *groupID != primary) {
 		return nil, nil, ErrAPIKeyPrimaryGroupRequired
 	}
@@ -1032,6 +1041,7 @@ func (s *GatewayService) resolveGatewayGroup(ctx context.Context, groupID *int64
 //   - 有降级分组：返回降级分组的 ID
 //   - 无降级分组：返回 ErrClaudeCodeOnly 错误
 func (s *GatewayService) checkClaudeCodeRestriction(ctx context.Context, groupID *int64) (*Group, *int64, error) {
+	ctx = withSelectionGroupScope(ctx, groupID)
 	if groupID == nil {
 		return nil, groupID, nil
 	}
@@ -1050,6 +1060,7 @@ func (s *GatewayService) checkClaudeCodeRestriction(ctx context.Context, groupID
 }
 
 func (s *GatewayService) resolvePlatform(ctx context.Context, groupID *int64, group *Group, requestedModel string) (string, bool, error) {
+	ctx = withSelectionGroupScope(ctx, groupID)
 	forcePlatform, hasForcePlatform := ctx.Value(ctxkey.ForcePlatform).(string)
 	if hasForcePlatform && forcePlatform != "" {
 		return forcePlatform, true, nil
@@ -1091,6 +1102,7 @@ func (s *GatewayService) resolvePlatform(ctx context.Context, groupID *int64, gr
 }
 
 func (s *GatewayService) listSchedulableAccounts(ctx context.Context, groupID *int64, platform string, hasForcePlatform bool) (accountsResult []Account, mixedResult bool, resultErr error) {
+	ctx = withSelectionGroupScope(ctx, groupID)
 	if primary, restricted := primaryOnlyGroupFromContext(ctx); restricted {
 		if groupID != nil && *groupID != primary {
 			return nil, false, ErrAPIKeyPrimaryGroupRequired
@@ -1221,6 +1233,7 @@ func (s *GatewayService) listSchedulableAccounts(ctx context.Context, groupID *i
 // WithSingleAntigravityAccountGroupProbe 为请求挂载「分组是否只有一个 antigravity 可调度账号」的延迟判定。
 // 只有 antigravity 账号遇到 503 或模型限流预检查时才会查询；其他平台的请求不读取该判定。
 func (s *GatewayService) WithSingleAntigravityAccountGroupProbe(ctx context.Context, groupID *int64) context.Context {
+	ctx = withSelectionGroupScope(ctx, groupID)
 	var probeGroupID *int64
 	if groupID != nil {
 		id := *groupID
@@ -1234,6 +1247,7 @@ func (s *GatewayService) WithSingleAntigravityAccountGroupProbe(ctx context.Cont
 // isSingleAntigravityAccountGroup 检查指定分组是否只有一个 antigravity 平台的可调度账号。
 // 单账号分组收到 503 时原地重试而不设置模型限流，避免后续请求连续快速失败。
 func (s *GatewayService) isSingleAntigravityAccountGroup(ctx context.Context, groupID *int64) bool {
+	ctx = withSelectionGroupScope(ctx, groupID)
 	accounts, _, err := s.listSchedulableAccounts(ctx, groupID, PlatformAntigravity, true)
 	if err != nil {
 		return false
@@ -1318,19 +1332,7 @@ func (s *GatewayService) isAccountSchedulableForModelSelection(ctx context.Conte
 // isAccountInGroup checks if the account belongs to the specified group.
 // When groupID is nil, returns true only for ungrouped accounts (no group assignments).
 func (s *GatewayService) isAccountInGroup(account *Account, groupID *int64) bool {
-	if account == nil {
-		return false
-	}
-	if groupID == nil {
-		// 无分组的 API Key 只能使用未分组的账号
-		return len(account.AccountGroups) == 0
-	}
-	for _, ag := range account.AccountGroups {
-		if ag.GroupID == *groupID {
-			return true
-		}
-	}
-	return false
+	return account.matchesSchedulingGroup(groupID)
 }
 
 func (s *GatewayService) tryAcquireAccountSlot(ctx context.Context, accountID int64, maxConcurrency int, accounts ...**Account) (*AcquireResult, error) {
@@ -1706,7 +1708,14 @@ func (s *GatewayService) hydrateSelectedAccount(ctx context.Context, account *Ac
 		return nil, ErrNoAvailableAccounts
 	}
 	if account != nil && account.gatewayProtocolsPending() {
-		return s.refreshGatewayMessagesSelection(ctx, account)
+		hydrated, err := s.refreshGatewayMessagesSelection(ctx, account)
+		if err == nil && s.cfg.SimpleModeGroupIsolationEnabled() && (hydrated == nil || !hydrated.matchesSchedulingGroup(selectionGroupScope(ctx))) {
+			return nil, ErrNoAvailableAccounts
+		}
+		return hydrated, err
+	}
+	if s.cfg.SimpleModeGroupIsolationEnabled() && account != nil && !account.matchesSchedulingGroup(selectionGroupScope(ctx)) {
+		return nil, ErrNoAvailableAccounts
 	}
 	if account == nil || s.schedulerSnapshot == nil {
 		return account, nil
@@ -1722,6 +1731,9 @@ func (s *GatewayService) hydrateSelectedAccount(ctx context.Context, account *Ac
 		return nil, ErrNoAvailableAccounts
 	}
 
+	if s.cfg.SimpleModeGroupIsolationEnabled() && !hydrated.matchesSchedulingGroup(selectionGroupScope(ctx)) {
+		return nil, ErrNoAvailableAccounts
+	}
 	if account.SelectedProxyID > 0 {
 		return hydrated.WithProxyRoute(account.SelectedProxyID)
 	}
@@ -2055,6 +2067,7 @@ func shuffleWithinPriority(accounts []*Account) {
 
 // selectAccountForModelWithPlatform 选择单平台账户（完全隔离）
 func (s *GatewayService) selectAccountForModelWithPlatform(ctx context.Context, groupID *int64, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}, platform string) (*Account, error) {
+	ctx = withSelectionGroupScope(ctx, groupID)
 	ctx = withRequestedRoutingModel(ctx, requestedModel)
 	preferOAuth := platform == PlatformGemini
 	routingAccountIDs := s.routingAccountIDsForRequest(ctx, groupID, requestedModel, platform)
@@ -2292,6 +2305,7 @@ func (s *GatewayService) selectAccountForModelWithPlatform(ctx context.Context, 
 // selectAccountWithMixedScheduling 选择账户（支持混合调度）
 // 查询原生平台账户 + 启用 mixed_scheduling 的 antigravity 账户
 func (s *GatewayService) selectAccountWithMixedScheduling(ctx context.Context, groupID *int64, sessionHash string, requestedModel string, excludedIDs map[int64]struct{}, nativePlatform string) (*Account, error) {
+	ctx = withSelectionGroupScope(ctx, groupID)
 	ctx = withRequestedRoutingModel(ctx, requestedModel)
 	preferOAuth := nativePlatform == PlatformGemini
 	routingAccountIDs := s.routingAccountIDsForRequest(ctx, groupID, requestedModel, nativePlatform)
