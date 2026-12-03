@@ -1028,6 +1028,9 @@ func (s *ContentModerationService) TestAPIKeys(ctx context.Context, input TestCo
 
 func (s *ContentModerationService) Check(ctx context.Context, input ContentModerationCheckInput) (decision *ContentModerationDecision, err error) {
 	input.noBodyRetention = HasRecoveredContextPrivacy(ctx)
+	if input.UpstreamAccount != nil {
+		input.AccountID = input.UpstreamAccount.ID
+	}
 	allow := &ContentModerationDecision{Allowed: true, Action: ContentModerationActionAllow}
 	if s == nil || s.settingRepo == nil || s.repo == nil {
 		slog.Debug("content_moderation.skip_unavailable",
@@ -1449,6 +1452,8 @@ func (s *ContentModerationService) checkSync(ctx context.Context, input ContentM
 	resultCopy := *result
 	if result.EngineMeta != nil {
 		meta := *result.EngineMeta
+		meta.CategorySettings = maps.Clone(result.EngineMeta.CategorySettings)
+		meta.MatchedCategories = append([]string(nil), result.EngineMeta.MatchedCategories...)
 		resultCopy.EngineMeta = &meta
 	}
 	result = &resultCopy
@@ -1726,6 +1731,8 @@ func (s *ContentModerationService) runWorker(workerCtx context.Context, id int) 
 			select {
 			case <-workerCtx.Done():
 				return
+			case <-s.stopCh:
+				return
 			case <-time.After(time.Second):
 			}
 			continue
@@ -1817,6 +1824,8 @@ func (s *ContentModerationService) waitForAsyncWork(ctx context.Context) bool {
 		// queues retain bounded polling without fetching settings while idle.
 		select {
 		case <-ctx.Done():
+			return false
+		case <-s.stopCh:
 			return false
 		case <-wake:
 		case <-ticker.C:
@@ -3201,6 +3210,7 @@ func (cfg *ContentModerationConfig) normalize(engine ...string) {
 	if cfg.TypeSafe != nil {
 		cfg.TypeSafe = cfg.engineProfile(ContentModerationEngineTypeSafe)
 	}
+	cfg.ExcludedAccountIDs = normalizeExcludedAccountIDs(cfg.ExcludedAccountIDs)
 	cfg.BlockedKeywords = normalizeBlockedKeywords(cfg.BlockedKeywords)
 	cfg.KeywordBlockingMode = normalizeKeywordBlockingMode(cfg.KeywordBlockingMode)
 	cfg.ModelFilter = normalizeContentModerationModelFilter(cfg.ModelFilter)
@@ -4061,6 +4071,7 @@ type CyberPolicyRecordInput struct {
 	UpstreamStatus    int
 	UpstreamInTok     int
 	UpstreamOutTok    int
+	AccountID         int64
 }
 
 // RecordCyberPolicyEvent 把一次 cyber_policy 硬阻断写入风控中心日志、计入违规计数、

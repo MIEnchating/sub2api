@@ -1917,6 +1917,7 @@ func isNumeric(s string) bool {
 	return true
 }
 
+// ListModelNamesByProvider retains the provider catalog API used by fork callers.
 func (s *PricingService) ListModelNamesByProvider(provider string) []string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -1931,5 +1932,3 @@ func (s *PricingService) ListModelNamesByProvider(provider string) []string {
 	sort.Strings(names)
 	return names
 }
-
-// isNumeric 检查字符串是否为纯数字

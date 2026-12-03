@@ -227,6 +227,33 @@ func TestChannelMonitorV2WhereRejectsOrdinaryViewerWithNoAllowedGroups(t *testin
 	require.NotContains(t, where, "m.group_id = ANY")
 }
 
+func TestChannelMonitorV2GroupSourcesAuthorizeDisplayBeforeExpandingTraffic(t *testing.T) {
+	cfg := service.ChannelMonitorV2Config{
+		GroupSources: map[int64][]int64{20: {10, 11}},
+	}
+	for _, test := range []struct {
+		name             string
+		filter           service.ChannelMonitorV2Filter
+		display, sources []int64
+		empty            bool
+	}{
+		{"all groups", service.ChannelMonitorV2Filter{}, nil, nil, false},
+		{"display group", service.ChannelMonitorV2Filter{RestrictGroups: true, AllowedGroupIDs: []int64{20}}, []int64{20}, []int64{20, 10, 11}, false},
+		{"hidden source alone", service.ChannelMonitorV2Filter{RestrictGroups: true, AllowedGroupIDs: []int64{10}}, nil, nil, true},
+		{"source cannot be requested", service.ChannelMonitorV2Filter{GroupIDs: []int64{10}}, nil, nil, true},
+		{"other visible group", service.ChannelMonitorV2Filter{RestrictGroups: true, AllowedGroupIDs: []int64{10, 30}}, []int64{30}, []int64{30}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			display, empty := channelMonitorV2ScopedGroupIDs(test.filter, cfg)
+			require.Equal(t, test.empty, empty)
+			require.ElementsMatch(t, test.display, display)
+			sources, empty := channelMonitorV2SourceGroupIDs(test.filter, cfg)
+			require.Equal(t, test.empty, empty)
+			require.ElementsMatch(t, test.sources, sources)
+		})
+	}
+}
+
 func TestChannelMonitorV2CatalogKeepsViewerScopeWhileIgnoringPickerFilters(t *testing.T) {
 	filter := service.ChannelMonitorV2Filter{
 		Platforms: []string{"openai"}, GroupIDs: []int64{9}, Models: []string{"gpt-5"},
@@ -846,4 +873,37 @@ func TestAttachRecentSampleBucketsDropsBucketsBelowMinimumSample(t *testing.T) {
 	require.Equal(t, enough, samples[0].BucketStart)
 	require.Equal(t, int64(50), samples[0].Metrics.RequestCount)
 	require.NotEqual(t, "unknown", samples[0].Health.Overall)
+}
+
+// The merged scanner must keep local presentation/probe fields alongside the
+// fork's traffic sources on both the read and UPDATE RETURNING paths.
+func TestChannelMonitorV2ConfigRoundTripKeepsPresentationAndSources(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	columns := []string{"version", "enabled", "refresh_interval_seconds", "card_timeline_mode", "platforms", "group_ids", "group_sources", "group_order", "candy_probes", "candy_history_limit", "ignored_error_categories", "health_thresholds", "updated_at", "updated_by"}
+	at := time.Now().UTC()
+	rows := func(version int) *sqlmock.Rows {
+		return sqlmock.NewRows(columns).AddRow(version, true, 60, "samples", `[{"platform":"deepseek","enabled":true,"models":[]}]`, "{202}", `{"202":[201]}`, "{202,201}", `[{"group_id":202,"model":"probe-model","interval_minutes":60}]`, 80, "{}", `{}`, at, int64(7))
+	}
+	mock.ExpectQuery("SELECT .* FROM channel_monitor_v2_config").WillReturnRows(rows(8))
+	repo := &channelMonitorV2Repository{db: db}
+	cfg, err := repo.GetConfig(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, []int64{202, 201}, cfg.GroupOrder)
+	require.Equal(t, map[int64][]int64{202: {201}}, cfg.GroupSources)
+	require.Equal(t, "samples", cfg.CardTimelineMode)
+	require.Equal(t, 80, cfg.CandyHistoryLimit)
+	require.Len(t, cfg.CandyProbes, 1)
+	require.Equal(t, "probe-model", cfg.CandyProbes[0].Model)
+	mock.ExpectQuery("SELECT mapping.key::bigint").WillReturnRows(sqlmock.NewRows([]string{"target", "source"}))
+	mock.ExpectQuery("UPDATE channel_monitor_v2_config").WithArgs(
+		true, 60, sqlmock.AnyArg(), pq.Array([]int64{202}), []byte(`{"202":[201]}`),
+		pq.Array([]string{}), sqlmock.AnyArg(), cfg.UpdatedBy, 8, sqlmock.AnyArg(), 80, "samples", pq.Array([]int64{202, 201}),
+	).WillReturnRows(rows(9))
+	saved, err := repo.UpdateConfig(context.Background(), *cfg, cfg.Version)
+	require.NoError(t, err)
+	cfg.Version = 9
+	require.Equal(t, cfg, saved)
+	require.NoError(t, mock.ExpectationsWereMet())
 }

@@ -112,7 +112,7 @@ func (s *Service) todayRankings(ctx context.Context, c Config, now time.Time) (s
 }
 
 func formatTodayRankings(date string, entries []rankingEntry) string {
-	text := fmt.Sprintf("🏆 **今日排行榜**\n%s（北京时间）\n各榜前 10 名", date)
+	text := fmt.Sprintf("🏆 **今日排行榜**\n%s · 前 10 名（北京时间）", date)
 	for _, kind := range []string{"tokens", "amount"} {
 		text += "\n\n**" + rankingTitle(kind) + "**"
 		found := false

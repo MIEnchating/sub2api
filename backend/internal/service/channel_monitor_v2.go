@@ -76,7 +76,9 @@ type ChannelMonitorV2Config struct {
 	GroupIDs         []int64                          `json:"group_ids"`
 	// GroupOrder is the operator display order for groups inside one platform.
 	// Nil means the client omitted it. An empty slice means name, then id.
-	GroupOrder       []int64                          `json:"group_order"`
+	GroupOrder []int64 `json:"group_order"`
+	// GroupSources maps display groups to additional request groups.
+	GroupSources     map[int64][]int64                `json:"group_sources,omitempty"`
 	HealthThresholds ChannelMonitorV2HealthThresholds `json:"health_thresholds"`
 	// IgnoredErrorCategories are excluded from error_rate / health scoring.
 	// They still appear in the error breakdown with ignored=true (greyed in UI).
@@ -518,10 +520,13 @@ func (s *ChannelMonitorV2Service) UpdateConfig(ctx context.Context, cfg ChannelM
 	// group_order, or the platforms list. Read once when any of those is absent
 	// so a partial save cannot reset the others.
 	var current *ChannelMonitorV2Config
-	if s.repo != nil && (cfg.CandyHistoryLimit == 0 || cfg.Platforms == nil || strings.TrimSpace(cfg.CardTimelineMode) == "" || cfg.GroupOrder == nil) {
+	if s.repo != nil && (cfg.CandyHistoryLimit == 0 || cfg.Platforms == nil || strings.TrimSpace(cfg.CardTimelineMode) == "" || cfg.GroupOrder == nil || cfg.GroupSources == nil) {
 		loaded, err := s.repo.GetConfig(ctx)
 		if err != nil {
 			return nil, err
+		}
+		if loaded.Version != expectedVersion {
+			return nil, ErrChannelMonitorV2ConfigConflict
 		}
 		current = loaded
 	}
@@ -536,6 +541,10 @@ func (s *ChannelMonitorV2Service) UpdateConfig(ctx context.Context, cfg ChannelM
 	}
 	if cfg.GroupOrder == nil && current != nil {
 		cfg.GroupOrder = append([]int64(nil), current.GroupOrder...)
+	}
+	// Omitted mappings are preserved; an explicit empty object clears them.
+	if cfg.GroupSources == nil && current != nil {
+		cfg.GroupSources = current.GroupSources
 	}
 	if err := normalizeChannelMonitorV2Config(&cfg); err != nil {
 		return nil, err
@@ -739,6 +748,7 @@ func redactChannelMonitorV2PublicConfig(cfg *ChannelMonitorV2Config) {
 	}
 	cfg.GroupIDs = nil
 	cfg.GroupOrder = nil
+	cfg.GroupSources = nil
 	cfg.IgnoredErrorCategories = nil
 	cfg.UpdatedBy = nil
 	cfg.CandyProbes = nil
@@ -901,6 +911,9 @@ func normalizeChannelMonitorV2Config(cfg *ChannelMonitorV2Config) error {
 	}
 	cfg.GroupOrder, err = normalizeChannelMonitorV2GroupOrder(cfg.GroupOrder)
 	if err != nil {
+		return err
+	}
+	if err := normalizeChannelMonitorV2GroupSources(cfg); err != nil {
 		return err
 	}
 	cfg.IgnoredErrorCategories = normalizeChannelMonitorV2IgnoredCategories(cfg.IgnoredErrorCategories)
@@ -1180,6 +1193,42 @@ func normalizeChannelMonitorV2GroupIDs(values []int64) ([]int64, error) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
 	return out, nil
+}
+
+func normalizeChannelMonitorV2GroupSources(cfg *ChannelMonitorV2Config) error {
+	displayed := make(map[int64]bool, len(cfg.GroupIDs))
+	for _, id := range cfg.GroupIDs {
+		displayed[id] = true
+	}
+	sources := make(map[int64]bool)
+	normalized := make(map[int64][]int64, len(cfg.GroupSources))
+	for target, ids := range cfg.GroupSources {
+		if target <= 0 {
+			return fmt.Errorf("%w: group_sources target must be positive", ErrChannelMonitorV2InvalidConfig)
+		}
+		if len(ids) == 0 {
+			continue
+		}
+		if len(displayed) > 0 && !displayed[target] {
+			return fmt.Errorf("%w: target group %d must be selected for display", ErrChannelMonitorV2InvalidConfig, target)
+		}
+		unique, err := normalizeChannelMonitorV2GroupIDs(ids)
+		if err != nil {
+			return err
+		}
+		for _, source := range unique {
+			if displayed[source] || len(cfg.GroupSources[source]) > 0 {
+				return fmt.Errorf("%w: source group %d cannot also be a display group", ErrChannelMonitorV2InvalidConfig, source)
+			}
+			if sources[source] {
+				return fmt.Errorf("%w: source group %d has multiple targets", ErrChannelMonitorV2InvalidConfig, source)
+			}
+			sources[source] = true
+		}
+		normalized[target] = unique
+	}
+	cfg.GroupSources = normalized
+	return nil
 }
 
 func ChannelMonitorV2HealthFor(metrics ChannelMonitorV2Metric) ChannelMonitorV2Health {

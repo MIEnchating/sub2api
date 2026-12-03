@@ -334,6 +334,82 @@ func (h *ConcurrencyHelper) TryAcquireUserSlotForAPIKeyWithGroup(ctx context.Con
 	}), true, nil
 }
 
+// AcquireUserSlotForAPIKeyWithWait acquires a user concurrency slot for a
+// connection that cannot carry SSE pings, such as a WebSocket turn. Like the
+// HTTP path, it waits in the bounded per-user queue for up to timeout instead
+// of failing as soon as the user is at the limit.
+//
+// It returns *WaitQueueFullError when the queue is full, *ConcurrencyError when
+// the wait times out, and the context error when ctx ends first.
+func (h *ConcurrencyHelper) AcquireUserSlotForAPIKeyWithWait(ctx context.Context, userID int64, maxConcurrency int, apiKeyID int64, timeout time.Duration) (func(), error) {
+	release, err := h.AcquireUserSlotForGroupWithWait(ctx, userID, maxConcurrency, 0, 0, timeout)
+	if err != nil {
+		return nil, err
+	}
+	return h.withAPIKeySlot(ctx, apiKeyID, 0, release)
+}
+
+// AcquireUserSlotForGroupWithWait keeps the per-group cap and the bounded user
+// queue on the same admission path. It does not own a key reservation: callers
+// reserve the key first and release both only after upstream work has stopped.
+func (h *ConcurrencyHelper) AcquireUserSlotForGroupWithWait(ctx context.Context, userID int64, maxConcurrency int, groupID int64, groupMax int, timeout time.Duration) (func(), error) {
+	acquire := func(ctx context.Context) (func(), bool, error) {
+		if err := h.RevalidateTurnAuth(ctx); err != nil {
+			return nil, false, err
+		}
+		return h.TryAcquireUserSlotForGroup(ctx, userID, maxConcurrency, groupID, groupMax)
+	}
+	release, acquired, err := acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if acquired {
+		return release, nil
+	}
+	queueLimit := service.CalculateMaxWait(maxConcurrency) - maxConcurrency
+	if queueLimit < 1 {
+		queueLimit = 1
+	}
+	canWait, err := h.IncrementWaitCount(ctx, userID, queueLimit)
+	if err != nil {
+		return nil, err
+	}
+	if !canWait {
+		return nil, &WaitQueueFullError{SlotType: "user"}
+	}
+	defer h.DecrementWaitCount(ctx, userID)
+	waitCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	backoff := initialBackoff
+	timer := time.NewTimer(backoff)
+	defer timer.Stop()
+	for {
+		select {
+		case <-waitCtx.Done():
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			return nil, &ConcurrencyError{SlotType: "user", IsTimeout: true}
+		case <-timer.C:
+			release, acquired, err := acquire(waitCtx)
+			if err != nil {
+				if parentErr := ctx.Err(); parentErr != nil {
+					return nil, parentErr
+				}
+				if waitCtx.Err() != nil {
+					return nil, &ConcurrencyError{SlotType: "user", IsTimeout: true}
+				}
+				return nil, err
+			}
+			if acquired {
+				return release, nil
+			}
+			backoff = nextBackoff(backoff)
+			timer.Reset(backoff)
+		}
+	}
+}
+
 // AcquireOpenAIWSIngressLease bounds the whole client WebSocket lifecycle,
 // independently from per-turn user and account slots.
 func (h *ConcurrencyHelper) AcquireOpenAIWSIngressLease(ctx context.Context, apiKeyID int64, maxConnections int) (*service.OpenAIWSIngressLease, bool, error) {

@@ -594,8 +594,14 @@ func TestSchedulerCacheSnapshotMemoWriteAccountIDsAdvancesRevision(t *testing.T)
 		recorder.reset()
 		_, err = cache.writeAccountIDs(ctx, accounts[:1])
 		require.NoError(t, err)
-		require.Equal(t, []string{"mget " + schedulerAccountKey("131")}, recorder.recorded(),
-			"an unchanged payload is only read back")
+		require.Equal(t, []string{
+			"mget " + schedulerAccountKey("131"),
+			"persist " + schedulerAccountKey("131"),
+			"exists " + schedulerAccountKey("131"),
+			"persist " + schedulerAccountMetaKey("131"),
+			"exists " + schedulerAccountMetaKey("131"),
+		}, recorder.recorded(),
+			"an unchanged payload only clears legacy TTL without rewriting content")
 		require.Equal(t, first, memoRevision(t, cache, memoAnthropicRevisionKey),
 			"an unchanged payload must not rewrite the account or advance its revision")
 	})

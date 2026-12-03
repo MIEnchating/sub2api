@@ -1060,6 +1060,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 			return conn, status, responseHeaders, dialErr
 		})
 		if err == nil {
+			recordOpenAIWSUpstreamMessageLimit(account.ID, handshakeHeaders)
 			break
 		}
 		var handshakeErr *openAIWSHandshakeError
@@ -1210,7 +1211,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 			return restoreCodexToolNamesFromContext(c, payload)
 		},
 		rewriteModelsETag: func(payload []byte) []byte {
-			return rewriteCodexResponseMetadataModelsETag(getOpenAIGroupIDFromContext(c), payload)
+			return rewriteCodexResponseMetadataModelsETag(c, payload)
 		},
 	}
 	// Read/filter and the subsequent upstream write share one relay goroutine.

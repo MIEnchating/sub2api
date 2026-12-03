@@ -110,3 +110,18 @@ func FuzzExplicitSessionCacheKeyPrefilterParity(f *testing.F) {
 		}
 	})
 }
+
+// An explicit header must bind the same authorization connection across changes
+// to the selected connection, just like a body-derived session identity.
+func TestGenerateSessionHashBindsHeaderToAuthConnection(t *testing.T) {
+	for _, header := range explicitOpenAIHeaderSessionNames {
+		t.Run(header, func(t *testing.T) {
+			c := newOpenAIWSExecutionScopeTestContext(map[string]string{header: "saved-conversation"})
+			hash := (&OpenAIGatewayService{}).GenerateSessionHash(c, []byte(`{"model":"gpt-5.4","input":"hello"}`))
+			want, _ := deriveOpenAISessionHashes("saved-conversation")
+			if hash != want || c.GetString("openai_auth_connection_session_hash") != want {
+				t.Fatalf("explicit identity did not bind an auth connection: hash=%q binding=%q", hash, c.GetString("openai_auth_connection_session_hash"))
+			}
+		})
+	}
+}

@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
@@ -22,5 +23,9 @@ func normalizeCodexUntrustedContext(body []byte) ([]byte, bool) {
 
 // Keep ordinary tool results and tool declarations on the zero-allocation path.
 func mayContainCodexLegacyContext(body []byte) bool {
+	if !service.JSONMayEscapePlainASCII(body) &&
+		(!bytes.Contains(body, []byte("function_call_output")) || !bytes.Contains(body, []byte("agent"))) {
+		return false
+	}
 	return service.ResponsesInputHasAgentFunctionCallOutput(body)
 }

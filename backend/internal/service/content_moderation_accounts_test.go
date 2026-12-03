@@ -89,6 +89,7 @@ func TestContentModeration_ExcludedAccountSkipsAllStagesWithZeroSideEffects(t *t
 		SettingKeyContentModerationConfig: string(rawCfg),
 	}}
 	svc := NewContentModerationService(settingRepo, repo, hashCache, nil, nil, nil, nil, nil)
+	t.Cleanup(svc.Stop)
 
 	body := []byte(`{"messages":[{"role":"user","content":"forbidden-word violent text"}]}`)
 
@@ -238,6 +239,7 @@ func TestContentModeration_CleanCacheAndSingleflightOptimization(t *testing.T) {
 		SettingKeyContentModerationConfig: string(rawCfg),
 	}}
 	svc := NewContentModerationService(settingRepo, &contentModerationTestRepo{}, nil, nil, nil, nil, nil, nil)
+	t.Cleanup(svc.Stop)
 
 	body := []byte(`{"messages":[{"role":"user","content":"continue with the implementation"}]}`)
 
@@ -342,6 +344,7 @@ func TestContentModeration_ExternalImageURLNotCachedInCleanCache(t *testing.T) {
 		SettingKeyContentModerationConfig: string(rawCfg),
 	}}
 	svc := NewContentModerationService(settingRepo, &contentModerationTestRepo{}, nil, nil, nil, moderationReviewStubProxyRepo{}, nil, nil)
+	t.Cleanup(svc.Stop)
 	mockClient := &http.Client{
 		Transport: roundTripFunc(func(_ *http.Request) (*http.Response, error) {
 			upstreamCalls.Add(1)
@@ -446,6 +449,7 @@ func TestContentModeration_ConfigChangeInvalidatesCleanCacheEvalDigest(t *testin
 		SettingKeyContentModerationConfig: string(rawCfg),
 	}}
 	svc := NewContentModerationService(settingRepo, &contentModerationTestRepo{}, nil, nil, nil, nil, nil, nil)
+	t.Cleanup(svc.Stop)
 	svc.httpClient = &http.Client{
 		Transport: roundTripFunc(func(_ *http.Request) (*http.Response, error) {
 			upstreamCalls.Add(1)
@@ -503,6 +507,7 @@ func BenchmarkContentModerationExcludedAccount(b *testing.B) {
 		SettingKeyRiskControlEnabled:      "true",
 		SettingKeyContentModerationConfig: string(raw),
 	}}, &contentModerationTestRepo{}, nil, nil, nil, nil, nil, nil)
+	b.Cleanup(svc.Stop)
 	_, err = svc.loadRuntimeSnapshot(context.Background())
 	require.NoError(b, err)
 

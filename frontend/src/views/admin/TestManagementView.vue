@@ -12,7 +12,7 @@
           </BaseButton>
         </div>
         <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <nav class="tabs inline-flex" role="tablist" :aria-label="t('admin.tests.title')">
+          <nav class="tabs inline-flex flex-wrap" role="tablist" :aria-label="t('admin.tests.title')">
             <TabButton
               v-for="tab in tabs"
               :key="tab.key"
@@ -28,9 +28,10 @@
           <IntelligenceVisibilitySwitch v-if="activeTab === 'intelligence'" ref="visibilitySwitch" />
         </div>
       </header>
-      <p v-if="catalogError" role="alert" class="text-sm text-red-600 dark:text-red-400">{{ catalogError }}</p>
+      <p v-if="catalogError && activeTab !== 'workflow'" role="alert" class="text-sm text-red-600 dark:text-red-400">{{ catalogError }}</p>
       <ActiveQualityPanel v-if="activeTab === 'plans' || activeTab === 'types'" ref="active" :tab="activeTab" />
       <QualityOperationsPanel v-else-if="activeTab === 'operations'" ref="operations" :visible="true" :accounts="accounts" />
+      <IntelligenceWorkflowPanel v-else-if="activeTab === 'workflow'" ref="workflowPanel" />
       <IntelligencePolicyPanel
         v-else-if="activeTab === 'intelligence' && catalogReady"
         ref="intelligencePanel"
@@ -49,7 +50,7 @@
 <script setup lang="ts">
 import BaseButton from '@/components/common/BaseButton.vue'
 import TabButton from '@/components/common/TabButton.vue'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
@@ -58,6 +59,7 @@ import Icon from '@/components/icons/Icon.vue'
 import ActiveQualityPanel from '@/components/tests/ActiveQualityPanel.vue'
 import IntelligenceVisibilitySwitch from '@/components/tests/IntelligenceVisibilitySwitch.vue'
 import IntelligencePolicyPanel from '@/components/tests/IntelligencePolicyPanel.vue'
+import IntelligenceWorkflowPanel from '@/components/tests/IntelligenceWorkflowPanel.vue'
 import QualityOperationsPanel from '@/components/tests/QualityOperationsPanel.vue'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { loadTestAccounts } from '@/utils/testAccounts'
@@ -68,6 +70,7 @@ const route = useRoute()
 const router = useRouter()
 const tabs = [
   { key: 'intelligence', label: 'channelMonitorV2.intelligence.monitor' },
+  { key: 'workflow', label: 'channelMonitorV2.intelligence.workflow' },
   { key: 'plans', label: 'admin.tests.experience.scheduled' },
   { key: 'types', label: 'admin.tests.types' },
   { key: 'operations', label: 'admin.tests.operations.title' },
@@ -85,6 +88,7 @@ const loading = ref(false)
 const catalogError = ref('')
 const visibilitySwitch = ref<InstanceType<typeof IntelligenceVisibilitySwitch> | null>(null)
 const intelligencePanel = ref<InstanceType<typeof IntelligencePolicyPanel> | null>(null)
+const workflowPanel = ref<InstanceType<typeof IntelligenceWorkflowPanel> | null>(null)
 const operations = ref<InstanceType<typeof QualityOperationsPanel> | null>(null)
 let catalogRequest = 0
 
@@ -115,11 +119,15 @@ function navigate(tab: typeof tabs[number]['key']) {
 }
 
 function refresh() {
+  if (activeTab.value === 'workflow') return workflowPanel.value?.load()
   void reloadCatalog()
   if (activeTab.value === 'operations') void operations.value?.refresh()
   else if (activeTab.value === 'intelligence') void intelligencePanel.value?.refresh()
   else void active.value?.refresh()
 }
 
-onMounted(reloadCatalog)
+onMounted(() => { if (activeTab.value !== 'workflow') void reloadCatalog() })
+watch(activeTab, (tab, previous) => {
+  if (previous === 'workflow' && tab !== 'workflow') void reloadCatalog()
+})
 </script>

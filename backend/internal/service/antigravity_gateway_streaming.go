@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/antigravity"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/gin-gonic/gin"
@@ -985,11 +986,30 @@ func (s *AntigravityGatewayService) handleClaudeStreamToNonStreaming(c *gin.Cont
 
 // handleClaudeStreamingResponse 处理 Claude 流式响应（Gemini SSE → Claude SSE 转换）
 func (s *AntigravityGatewayService) handleClaudeStreamingResponse(c *gin.Context, resp *http.Response, startTime time.Time, originalModel string) (*antigravityStreamResult, error) {
-	c.Header("Content-Type", "text/event-stream")
-	c.Header("Cache-Control", "no-cache")
-	c.Header("Connection", "keep-alive")
-	c.Header("X-Accel-Buffering", "no")
-	c.Status(http.StatusOK)
+	return streamGeminiSSEAsClaude(c, resp, startTime, originalModel, s.settingService.cfg, func(line string) {
+		s.observeAntigravityGeminiSSELine(c, line)
+	}, antigravity.ResponseTransformOptions{}, s.gatewayStreamDataIntervalTimeout())
+}
+
+// streamGeminiSSEAsClaude 把上游 Gemini SSE 转换为 Claude SSE 写给客户端。
+// 每读到一行上游 SSE 先交给 observeLine，由调用方记录它需要的上游信息。
+// opts 与非流式 antigravity.TransformGeminiToClaudeWithOptions 的选项含义相同；零值不改变输出。
+func streamGeminiSSEAsClaude(c *gin.Context, resp *http.Response, startTime time.Time, originalModel string, cfg *config.Config, observeLine func(line string), opts antigravity.ResponseTransformOptions, intervalOverride ...time.Duration) (*antigravityStreamResult, error) {
+	return streamGeminiSSEAsClaudeChecked(c, resp, startTime, originalModel, cfg, func(line string) error {
+		observeLine(line)
+		return nil
+	}, opts, intervalOverride...)
+}
+
+// Checked observers may reject a provider error before it becomes a successful
+// Claude stream. After output, retain partial usage and never replay the turn.
+func streamGeminiSSEAsClaudeChecked(c *gin.Context, resp *http.Response, startTime time.Time, originalModel string, cfg *config.Config, observeLine func(line string) error, opts antigravity.ResponseTransformOptions, intervalOverride ...time.Duration) (*antigravityStreamResult, error) {
+	return streamGeminiSSEAsClaudeWithReadPolicy(c, resp, startTime, originalModel, cfg, observeLine, opts, false, intervalOverride...)
+}
+
+// Vertex messages stops at the last collected usage after a downstream failure.
+// Other Antigravity callers retain their existing upstream-drain contract.
+func streamGeminiSSEAsClaudeWithReadPolicy(c *gin.Context, resp *http.Response, startTime time.Time, originalModel string, cfg *config.Config, observeLine func(line string) error, opts antigravity.ResponseTransformOptions, stopOnDisconnect bool, intervalOverride ...time.Duration) (*antigravityStreamResult, error) {
 
 	flusher, ok := c.Writer.(http.Flusher)
 	if !ok {
@@ -997,16 +1017,18 @@ func (s *AntigravityGatewayService) handleClaudeStreamingResponse(c *gin.Context
 	}
 
 	processor := antigravity.NewStreamingProcessor(originalModel)
+	processor.SetThinkingSignaturePrefix(opts.ThinkingSignaturePrefix)
+	processor.SetDropTextSignatures(opts.DropTextSignatures)
 	var firstTokenMs *int
 	// 使用 Scanner 并限制单行大小，避免 ReadString 无上限导致 OOM
 	scanner := bufio.NewScanner(resp.Body)
 	maxLineSize := defaultMaxLineSize
-	if s.settingService.cfg != nil && s.settingService.cfg.Gateway.MaxLineSize > 0 {
-		maxLineSize = s.settingService.cfg.Gateway.MaxLineSize
+	if cfg != nil && cfg.Gateway.MaxLineSize > 0 {
+		maxLineSize = cfg.Gateway.MaxLineSize
 	}
 	scanBuf := getSSEScannerBuf64K()
 	scanner.Buffer(scanBuf[:0], maxLineSize)
-	scanner.Split(newBoundedSSESplit(s.settingService.cfg, maxLineSize, nil))
+	scanner.Split(newBoundedSSESplit(cfg, maxLineSize, nil))
 
 	// 辅助函数：转换 antigravity.ClaudeUsage 到 service.ClaudeUsage
 	convertUsage := func(agUsage *antigravity.ClaudeUsage) *ClaudeUsage {
@@ -1027,8 +1049,14 @@ func (s *AntigravityGatewayService) handleClaudeStreamingResponse(c *gin.Context
 	}
 	// 独立 goroutine 读取上游，避免读取阻塞影响超时处理
 	events := make(chan scanEvent, 16)
+	// A permit is issued only after the preceding line has been processed and
+	// written. An unbuffered events channel alone still permits one extra Read.
+	var readPermit chan struct{}
+	if stopOnDisconnect {
+		readPermit = make(chan struct{}, 1)
+	}
 	done := make(chan struct{})
-	queueBudget := newSSEQueueBudget(s.settingService.cfg)
+	queueBudget := newSSEQueueBudget(cfg)
 	sendEvent := func(ev scanEvent) bool {
 		if !queueBudget.acquire(len(ev.line), done) {
 			return false
@@ -1046,7 +1074,17 @@ func (s *AntigravityGatewayService) handleClaudeStreamingResponse(c *gin.Context
 	go func(scanBuf *sseScannerBuf64K) {
 		defer putSSEScannerBuf64K(scanBuf)
 		defer close(events)
-		for scanner.Scan() {
+		for {
+			if stopOnDisconnect {
+				select {
+				case <-readPermit:
+				case <-done:
+					return
+				}
+			}
+			if !scanner.Scan() {
+				break
+			}
 			atomic.StoreInt64(&lastReadAt, time.Now().UnixNano())
 			if !sendEvent(scanEvent{line: scanner.Text()}) {
 				return
@@ -1058,7 +1096,13 @@ func (s *AntigravityGatewayService) handleClaudeStreamingResponse(c *gin.Context
 	}(scanBuf)
 	defer close(done)
 
-	streamInterval := s.gatewayStreamDataIntervalTimeout()
+	streamInterval := time.Duration(0)
+	if cfg != nil && cfg.Gateway.StreamDataIntervalTimeout > 0 {
+		streamInterval = time.Duration(cfg.Gateway.StreamDataIntervalTimeout) * time.Second
+	}
+	if len(intervalOverride) > 0 {
+		streamInterval = intervalOverride[0]
+	}
 	var intervalTicker *time.Ticker
 	if streamInterval > 0 {
 		intervalTicker = time.NewTicker(streamInterval)
@@ -1071,8 +1115,8 @@ func (s *AntigravityGatewayService) handleClaudeStreamingResponse(c *gin.Context
 
 	// 下游 keepalive：防止代理/Cloudflare Tunnel 因连接空闲而断开
 	keepaliveInterval := time.Duration(0)
-	if s.settingService.cfg != nil && s.settingService.cfg.Gateway.StreamKeepaliveInterval > 0 {
-		keepaliveInterval = time.Duration(s.settingService.cfg.Gateway.StreamKeepaliveInterval) * time.Second
+	if cfg != nil && cfg.Gateway.StreamKeepaliveInterval > 0 {
+		keepaliveInterval = time.Duration(cfg.Gateway.StreamKeepaliveInterval) * time.Second
 	}
 	var keepaliveTicker *time.Ticker
 	if keepaliveInterval > 0 {
@@ -1086,6 +1130,15 @@ func (s *AntigravityGatewayService) handleClaudeStreamingResponse(c *gin.Context
 	lastDataAt := time.Now()
 
 	cw := newAntigravityClientWriter(c.Writer, flusher, "antigravity claude")
+	writeHeaders := func() {
+		if !c.Writer.Written() {
+			c.Header("Content-Type", "text/event-stream")
+			c.Header("Cache-Control", "no-cache")
+			c.Header("Connection", "keep-alive")
+			c.Header("X-Accel-Buffering", "no")
+			c.Status(http.StatusOK)
+		}
+	}
 
 	// 仅发送一次错误事件，避免多次写入导致协议混乱
 	errorEventSent := false
@@ -1094,6 +1147,7 @@ func (s *AntigravityGatewayService) handleClaudeStreamingResponse(c *gin.Context
 			return
 		}
 		errorEventSent = true
+		writeHeaders()
 		_, _ = fmt.Fprintf(c.Writer, "event: error\ndata: {\"error\":\"%s\"}\n\n", reason)
 		flusher.Flush()
 	}
@@ -1104,9 +1158,20 @@ func (s *AntigravityGatewayService) handleClaudeStreamingResponse(c *gin.Context
 		return convertUsage(agUsage)
 	}
 
+	requestNextLine := true
 	for {
+		if stopOnDisconnect {
+			if cw.Disconnected() {
+				return &antigravityStreamResult{usage: finishUsage(), firstTokenMs: firstTokenMs, clientDisconnect: true}, nil
+			}
+			if requestNextLine {
+				readPermit <- struct{}{}
+				requestNextLine = false
+			}
+		}
 		select {
 		case ev, ok := <-events:
+			requestNextLine = true
 			if ok {
 				queueBudget.release(len(ev.line))
 			}
@@ -1114,6 +1179,7 @@ func (s *AntigravityGatewayService) handleClaudeStreamingResponse(c *gin.Context
 				// 上游完成，发送结束事件
 				finalEvents, agUsage := processor.Finish()
 				if len(finalEvents) > 0 {
+					writeHeaders()
 					cw.Write(finalEvents)
 				} else if !processor.MessageStartSent() && !cw.Disconnected() {
 					// 整个流未收到任何可解析的上游数据（全部 SSE 行均无法被 JSON 解析），
@@ -1141,7 +1207,14 @@ func (s *AntigravityGatewayService) handleClaudeStreamingResponse(c *gin.Context
 			}
 
 			lastDataAt = time.Now()
-			s.observeAntigravityGeminiSSELine(c, ev.line)
+			if err := observeLine(ev.line); err != nil {
+				if !c.Writer.Written() {
+					return nil, err
+				}
+				MarkResponseCommitted(c)
+				sendErrorEvent(UpstreamBillingExhaustedClientMessage)
+				return &antigravityStreamResult{usage: finishUsage(), firstTokenMs: firstTokenMs, clientDisconnect: cw.Disconnected()}, nil
+			}
 
 			// 处理 SSE 行，转换为 Claude 格式
 			claudeEvents := processor.ProcessLine(strings.TrimRight(ev.line, "\r\n"))
@@ -1150,6 +1223,7 @@ func (s *AntigravityGatewayService) handleClaudeStreamingResponse(c *gin.Context
 					ms := int(time.Since(startTime).Milliseconds())
 					firstTokenMs = &ms
 				}
+				writeHeaders()
 				cw.Write(claudeEvents)
 			}
 
@@ -1175,6 +1249,7 @@ func (s *AntigravityGatewayService) handleClaudeStreamingResponse(c *gin.Context
 			}
 			// SSE ping 事件：Anthropic 原生格式，客户端会正确处理，
 			// 同时保持连接活跃防止 Cloudflare Tunnel 等代理断开
+			writeHeaders()
 			if !cw.Fprintf("event: ping\ndata: {\"type\": \"ping\"}\n\n") {
 				logger.LegacyPrintf("service.antigravity_gateway", "Client disconnected during keepalive ping (antigravity claude), continuing to drain upstream for billing")
 				continue

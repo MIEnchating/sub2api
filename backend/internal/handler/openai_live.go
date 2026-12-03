@@ -152,12 +152,12 @@ func (h *OpenAIGatewayHandler) Live(c *gin.Context) {
 	})
 	created, err := h.gatewayService.CreateLiveCall(liveCtx, request, identity, subject.Concurrency, groupMax)
 	if err != nil {
-		if c.IsAborted() {
-			return
-		}
 		var modBlocked *accountModerationBlockedError
 		if errors.As(err, &modBlocked) && modBlocked.decision != nil {
 			h.openAISecurityAuditError(c, modBlocked.decision)
+			return
+		}
+		if c.IsAborted() {
 			return
 		}
 		h.writeLiveCreateError(c, err)

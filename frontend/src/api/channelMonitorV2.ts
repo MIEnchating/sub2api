@@ -115,6 +115,8 @@ export interface MonitorConfig {
   group_ids: number[]
   /** Operator display order inside each platform. Empty means name, then id. */
   group_order?: number[]
+  /** Additional source group IDs keyed by their display group (admin config only). */
+  group_sources?: Record<string, number[]>
   health_thresholds: {
     minimum_sample: number
     warning_error_rate: number

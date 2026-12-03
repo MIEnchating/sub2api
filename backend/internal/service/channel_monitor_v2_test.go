@@ -353,10 +353,10 @@ func TestChannelMonitorV2UpdateKeepsOmittedCandyHistoryLimit(t *testing.T) {
 	updated, err := NewChannelMonitorV2Service(repo).UpdateConfig(context.Background(), ChannelMonitorV2Config{Version: 2, RefreshIntervalSeconds: 60}, 2, 9)
 	require.NoError(t, err)
 	require.Equal(t, 80, updated.CandyHistoryLimit)
-	updated, err = NewChannelMonitorV2Service(repo).UpdateConfig(context.Background(), ChannelMonitorV2Config{Version: 2, RefreshIntervalSeconds: 60, CandyHistoryLimit: 15}, 2, 9)
+	updated, err = NewChannelMonitorV2Service(repo).UpdateConfig(context.Background(), ChannelMonitorV2Config{Version: 3, RefreshIntervalSeconds: 60, CandyHistoryLimit: 15}, 3, 9)
 	require.NoError(t, err)
 	require.Equal(t, 15, updated.CandyHistoryLimit)
-	_, err = NewChannelMonitorV2Service(repo).UpdateConfig(context.Background(), ChannelMonitorV2Config{Version: 2, RefreshIntervalSeconds: 60, CandyHistoryLimit: 14}, 2, 9)
+	_, err = NewChannelMonitorV2Service(repo).UpdateConfig(context.Background(), ChannelMonitorV2Config{Version: 4, RefreshIntervalSeconds: 60, CandyHistoryLimit: 14}, 4, 9)
 	require.ErrorIs(t, err, ErrChannelMonitorV2InvalidConfig)
 }
 
@@ -391,6 +391,49 @@ func TestChannelMonitorV2UpdateKeepsOmittedCardTimelineMode(t *testing.T) {
 	updated, err = NewChannelMonitorV2Service(repo).UpdateConfig(context.Background(), ChannelMonitorV2Config{Version: 3, RefreshIntervalSeconds: 60, CandyHistoryLimit: 15, CardTimelineMode: ChannelMonitorV2CardTimelineWindows}, 3, 9)
 	require.NoError(t, err)
 	require.Equal(t, ChannelMonitorV2CardTimelineWindows, updated.CardTimelineMode)
+}
+
+func TestChannelMonitorV2GroupSourcesValidation(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		groups []int64
+		refs   map[int64][]int64
+	}{
+		{"invalid target", nil, map[int64][]int64{0: {1}}},
+		{"invalid source", nil, map[int64][]int64{1: {-1}}},
+		{"source displayed", []int64{1, 2}, map[int64][]int64{2: {1}}},
+		{"target hidden", []int64{3}, map[int64][]int64{2: {1}}},
+		{"self", nil, map[int64][]int64{2: {2}}},
+		{"shared source", nil, map[int64][]int64{2: {1}, 3: {1}}},
+		{"chain", nil, map[int64][]int64{2: {1}, 3: {2}}},
+		{"cycle", nil, map[int64][]int64{2: {1}, 1: {2}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := ChannelMonitorV2Config{GroupIDs: tc.groups, GroupSources: tc.refs}
+			require.ErrorIs(t, normalizeChannelMonitorV2Config(&cfg), ErrChannelMonitorV2InvalidConfig)
+		})
+	}
+	for _, groups := range [][]int64{nil, {2}} {
+		cfg := ChannelMonitorV2Config{GroupIDs: groups, GroupSources: map[int64][]int64{2: {3, 1, 1}}}
+		require.NoError(t, normalizeChannelMonitorV2Config(&cfg))
+		require.Equal(t, map[int64][]int64{2: {1, 3}}, cfg.GroupSources)
+	}
+}
+
+func TestChannelMonitorV2UpdatePreservesOmittedSources(t *testing.T) {
+	repo := &channelMonitorV2RepoStub{config: ChannelMonitorV2Config{Version: 1, GroupSources: map[int64][]int64{2: {1}}}}
+	svc := NewChannelMonitorV2Service(repo)
+	input := ChannelMonitorV2Config{Version: 1, GroupIDs: []int64{2}}
+	saved, err := svc.UpdateConfig(context.Background(), input, 1, 7)
+	require.NoError(t, err)
+	require.Equal(t, map[int64][]int64{2: {1}}, saved.GroupSources)
+	input.GroupIDs = []int64{1, 2}
+	_, err = svc.UpdateConfig(context.Background(), input, 2, 7)
+	require.ErrorIs(t, err, ErrChannelMonitorV2InvalidConfig)
+	input.GroupSources = map[int64][]int64{}
+	saved, err = svc.UpdateConfig(context.Background(), input, 2, 7)
+	require.NoError(t, err)
+	require.Empty(t, saved.GroupSources)
 }
 
 func TestChannelMonitorV2ErrorTaxonomyPriority(t *testing.T) {
@@ -737,6 +780,7 @@ func TestSnapshotRedactsPublicConfigPolicyFields(t *testing.T) {
 					{Platform: "openai", Enabled: true, Models: []string{"gpt-5"}},
 				},
 				GroupIDs:               []int64{1, 2},
+				GroupSources:           map[int64][]int64{2: {99}},
 				IgnoredErrorCategories: []string{"timeout"},
 				UpdatedBy:              &updatedBy,
 			},
@@ -750,6 +794,9 @@ func TestSnapshotRedactsPublicConfigPolicyFields(t *testing.T) {
 	snap, err := svc.Snapshot(context.Background(), ChannelMonitorV2Filter{}, false)
 	require.NoError(t, err)
 	require.Empty(t, snap.Config.GroupIDs)
+	serialized, err := json.Marshal(snap.Config)
+	require.NoError(t, err)
+	require.NotContains(t, string(serialized), "group_sources")
 	require.Empty(t, snap.Config.IgnoredErrorCategories)
 	require.Nil(t, snap.Config.UpdatedBy)
 	require.Empty(t, snap.Config.Platforms[0].Models)

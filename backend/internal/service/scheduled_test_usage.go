@@ -13,6 +13,9 @@ import (
 // ScheduledTestUsage describes one admitted outbound request. The reservation
 // ID is stable across persistence retries, including failed connections.
 type ScheduledTestUsage struct {
+	// Source is group_probe for the group's active health check; empty retains
+	// the scheduled channel-quality identity.
+	Source                   string
 	ReservationID            int64
 	AccountID                int64
 	Platform                 string
@@ -58,7 +61,8 @@ func scheduledTestUsageGroups(plan *ScheduledTestPlan, account *Account) []int64
 
 func (s *AccountTestService) recordScheduledTestUsage(ctx context.Context, account *Account, attempts []ScheduledTestRequestAttempt, model, effort string) {
 	plan, _ := ctx.Value(scheduledTestPlanContextKey{}).(*ScheduledTestPlan)
-	if s.qualityOperations == nil || account == nil || plan == nil {
+	// Intelligence checks keep their usage in the test result and probe budget.
+	if s.qualityOperations == nil || account == nil || plan == nil || plan.Protection.Intelligence != nil {
 		return
 	}
 	groups := scheduledTestUsageGroups(plan, account)

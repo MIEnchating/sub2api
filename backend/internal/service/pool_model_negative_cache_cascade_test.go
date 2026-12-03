@@ -49,7 +49,9 @@ func TestPoolModelNegativeCacheWriterRespectsPoolDefaultAndOverrides(t *testing.
 					case "http-fastpath":
 						gateway.handleOpenAIAccountUpstreamError(context.Background(), account, status, http.Header{}, body, "provider-sol")
 					}
-					wantWrite := policy == "custom-include" || policy == "nonpool" || (policy == "temp-rule" && entry != "writer")
+					// Explicit model rules apply at every entry point, including
+					// the writer used before the generic pool guard.
+					wantWrite := policy == "custom-include" || policy == "nonpool" || policy == "temp-rule"
 					if !wantWrite {
 						require.Empty(t, repo.modelRateLimitCalls, "default pool must not cache a relay member's observation")
 					} else {

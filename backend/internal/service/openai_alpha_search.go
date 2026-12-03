@@ -146,6 +146,20 @@ func (s *OpenAIGatewayService) ForwardAlphaSearch(ctx context.Context, c *gin.Co
 		}
 	}
 
+	// API key 中转可能只拒绝独立搜索端点。上面的既有分类（访问状态、transient
+	// 等）保持原有副作用；其余会被直接透传的 400，除 cyber_policy 与上下文
+	// 窗口超限这类请求级错误外，直接换号，不重试同一账号，也不把这次 400
+	// 计入账号健康；耗尽时仍透传最后一次上游响应。
+	if account.Type == AccountTypeAPIKey && resp.StatusCode == http.StatusBadRequest &&
+		!isOpenAIAlphaSearchRequestScoped400(sanitizeUpstreamErrorMessage(strings.TrimSpace(extractUpstreamErrorMessage(respBody))), respBody) {
+		return nil, &UpstreamFailoverError{
+			StatusCode:      resp.StatusCode,
+			ResponseBody:    respBody,
+			ResponseHeaders: resp.Header,
+			Reason:          OpenAIAlphaSearchRejectedReason,
+		}
+	}
+
 	if !account.IsShadow() {
 		s.UpdateCodexUsageSnapshotFromHeaders(ctx, account.ID, resp.Header)
 	}

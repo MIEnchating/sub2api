@@ -60,6 +60,14 @@ func TestConcurrencyErrorResponseAPIKeyQueueAuthRejected(t *testing.T) {
 }
 
 func TestOpenAIWSQueueErrorsUseTypedCloseCodes(t *testing.T) {
+	for _, err := range []error{
+		&ConcurrencyError{SlotType: "user", IsTimeout: true},
+		&WaitQueueFullError{SlotType: "user"},
+	} {
+		require.Equal(t, coderws.StatusTryAgainLater, openAIWSUserSlotAcquireError(err).StatusCode())
+	}
+	require.Equal(t, coderws.StatusInternalError,
+		openAIWSUserSlotAcquireError(errors.New("concurrency store unavailable")).StatusCode())
 	require.Equal(t, coderws.StatusTryAgainLater,
 		openAIWSUserSlotAcquireError(&service.APIKeyQueueError{Kind: service.APIKeyQueueErrorFull}).StatusCode())
 	require.Equal(t, coderws.StatusTryAgainLater,

@@ -110,7 +110,7 @@ func TestQQBotFullGroupCommandsAndMentionedChat(t *testing.T) {
 	require.Equal(t, "<qqbot-at-user id=\"unbound-member\" />\n👥 **我的邀请**\n待进群：0 人\n待绑定：0 人\n已奖励：0 人\n已退群：0 人", lastReply.Load())
 	enqueue("unbound-account", "/我的余额", "unbound-member", nil)
 	s.runOne(ctx)
-	require.Contains(t, lastReply.Load(), "请先发送“绑定 邮箱或绑定码”")
+	require.Contains(t, lastReply.Load(), bindFirst)
 	require.Zero(t, chats.Load())
 	beforeModels := replies.Load()
 	for i, content := range []string{"你好", "/签到", "/抽奖", "/我的邀请", "/生图 一只猫", "/画图 一只猫"} {

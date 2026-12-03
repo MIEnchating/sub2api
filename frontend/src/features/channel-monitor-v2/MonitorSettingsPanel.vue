@@ -215,9 +215,12 @@
                   type="checkbox"
                   class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500/40"
                   :checked="draft.group_ids.includes(group.id)"
+                  :disabled="sourceOwners.has(group.id) || (draft.group_ids.length > 0 && !!draft.group_sources?.[group.id]?.length)"
                   @change="toggleGroup(group.id)"
                 />
                 <span class="min-w-0 flex-1 truncate font-medium text-gray-800 dark:text-gray-100">{{ group.name }}</span>
+                <small v-if="sourceOwners.has(group.id)" class="text-xs text-gray-500">{{ t('channelMonitorV2.settings.countedIn', { target: groupLabel(sourceOwners.get(group.id)!) }) }}</small>
+                <small v-else-if="draft.group_sources?.[group.id]?.length" class="text-xs text-gray-500">{{ t('channelMonitorV2.settings.includesSources', { count: draft.group_sources[group.id].length }) }}</small>
                 <small class="shrink-0 text-xs text-gray-400">#{{ group.id }}</small>
               </label>
               <div class="flex shrink-0 items-center gap-1">
@@ -227,6 +230,53 @@
             </div>
           </section>
           <p v-if="groups.length === 0" class="empty-state py-8 text-sm text-gray-400">{{ t('channelMonitorV2.settings.groupsEmpty') }}</p>
+        </div>
+        <div v-if="groups.length || sourceOwners.size" class="space-y-3 border-t border-gray-100 px-5 py-4 dark:border-dark-700">
+          <div>
+            <h4 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('channelMonitorV2.settings.groupSourcesTitle') }}</h4>
+            <p class="mt-0.5 text-xs text-gray-500 dark:text-dark-400">{{ t('channelMonitorV2.settings.groupSourcesHint') }}</p>
+          </div>
+          <div v-if="groups.length" class="flex flex-wrap items-end gap-3">
+            <div class="w-full sm:w-56">
+              <span class="input-label">{{ t('channelMonitorV2.settings.displayGroup') }}</span>
+              <Select
+                v-model="selectedTarget"
+                :options="targetOptions"
+                :aria-label="t('channelMonitorV2.settings.displayGroup')"
+                :placeholder="t('channelMonitorV2.settings.displayGroup')"
+                :disabled="saving"
+              />
+            </div>
+            <div class="w-full sm:w-56">
+              <span class="input-label">{{ t('channelMonitorV2.settings.sourceGroup') }}</span>
+              <Select
+                v-model="selectedSource"
+                :options="sourceOptions"
+                :aria-label="t('channelMonitorV2.settings.sourceGroup')"
+                :placeholder="t(selectedTarget && !sourceOptions.length ? 'channelMonitorV2.settings.noSourceGroups' : 'channelMonitorV2.settings.sourceGroup')"
+                :disabled="saving || !sourceOptions.length"
+              />
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" :disabled="saving || !selectedSource" @click="addSource">
+              {{ t('channelMonitorV2.settings.addSource') }}
+            </button>
+          </div>
+          <div v-for="(sources, target) in draft.group_sources" :key="target" class="flex flex-wrap items-center gap-2 text-sm">
+            <strong class="max-w-full break-words font-medium">{{ groupLabel(Number(target)) }}</strong>
+            <button
+              v-for="source in sources"
+              :key="source"
+              type="button"
+              class="btn btn-secondary btn-sm max-w-full"
+              :aria-label="t('channelMonitorV2.settings.removeSource', { source: groupLabel(source), target: groupLabel(Number(target)) })"
+              :title="t('channelMonitorV2.settings.removeSource', { source: groupLabel(source), target: groupLabel(Number(target)) })"
+              :disabled="saving"
+              @click="removeSource(String(target), source)"
+            >
+              <span class="min-w-0 truncate">{{ groupLabel(source) }}</span>
+              <Icon name="x" size="xs" class="shrink-0" />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -335,8 +385,9 @@ import StatusBadge from '@/components/common/StatusBadge.vue'
 import BaseButton from '@/components/common/BaseButton.vue'
 import FormInput from '@/components/common/FormInput.vue'
 import FormSelect from '@/components/common/FormSelect.vue'
-import { computed, onMounted, ref, toRaw } from 'vue'
+import { computed, onMounted, ref, toRaw, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import Select from '@/components/common/Select.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import MonitorCandySettings from './MonitorCandySettings.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -370,6 +421,31 @@ const original = ref('')
 const groups = ref<AdminGroup[]>([])
 const selectedCandidate = ref('')
 const customPlatform = ref('')
+const selectedTarget = ref<number | null>(null)
+const selectedSource = ref<number | null>(null)
+const groupsById = computed(() => new Map(groups.value.map((group) => [group.id, group])))
+const sourceOwners = computed(() => {
+  const owners = new Map<number, number>()
+  for (const [target, sources] of Object.entries(draft.value?.group_sources ?? {})) {
+    for (const source of sources) owners.set(source, Number(target))
+  }
+  return owners
+})
+function groupLabel(id: number) {
+  const group = groupsById.value.get(id)
+  return group ? `${group.name} · #${id}` : `#${id}`
+}
+const targetOptions = computed(() => groups.value
+  .filter((group) => !sourceOwners.value.has(group.id))
+  .map((group) => ({ value: group.id, label: groupLabel(group.id) })))
+const sourceOptions = computed(() => {
+  const target = groupsById.value.get(selectedTarget.value ?? 0)
+  if (!target || sourceOwners.value.has(target.id)) return []
+  return groups.value.filter((group) => group.platform === target.platform && group.id !== target.id
+    && !sourceOwners.value.has(group.id) && !draft.value?.group_sources?.[group.id]?.length)
+    .map((group) => ({ value: group.id, label: groupLabel(group.id) }))
+})
+watch(selectedTarget, () => { selectedSource.value = null })
 
 const dirty = computed(() => (draft.value ? JSON.stringify(draft.value) !== original.value : false))
 
@@ -483,9 +559,35 @@ function moveGroup(platform: string, index: number, offset: number) {
 
 function toggleGroup(id: number) {
   if (!draft.value) return
+  if (sourceOwners.value.has(id) || (draft.value.group_ids.length && draft.value.group_sources?.[id]?.length)) return
+  const targets = Object.keys(draft.value.group_sources ?? {}).map(Number)
   draft.value.group_ids = draft.value.group_ids.includes(id)
     ? draft.value.group_ids.filter((value) => value !== id)
-    : [...draft.value.group_ids, id].sort((a, b) => a - b)
+    : [...new Set([...draft.value.group_ids, ...targets, id])].sort((a, b) => a - b)
+}
+
+function addSource() {
+  const config = draft.value
+  const target = selectedTarget.value
+  const source = selectedSource.value
+  if (!config || !target || !source || !sourceOptions.value.some((option) => option.value === source)) return
+  config.group_sources ??= {}
+  config.group_sources[target] = [...(config.group_sources[target] ?? []), source].sort((a, b) => a - b)
+  if (config.group_ids.length) {
+    const displayed = new Set(config.group_ids)
+    displayed.add(target)
+    displayed.delete(source)
+    config.group_ids = [...displayed].sort((a, b) => a - b)
+  }
+  selectedSource.value = null
+}
+
+function removeSource(target: string, source: number) {
+  const mappings = draft.value?.group_sources
+  if (!mappings?.[target]) return
+  const remaining = mappings[target].filter((id) => id !== source)
+  if (remaining.length) mappings[target] = remaining
+  else delete mappings[target]
 }
 
 function isCategoryIgnored(category: string): boolean {

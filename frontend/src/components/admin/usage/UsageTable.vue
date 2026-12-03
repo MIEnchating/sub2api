@@ -28,6 +28,7 @@
       >
         <template #cell-user="{ row }">
           <StatusBadge v-if="row.inbound_endpoint === '/internal/channel-quality' && !row.user_id" class="badge-primary">{{ t('admin.tests.experience.scheduled') }}</StatusBadge>
+          <StatusBadge v-else-if="row.inbound_endpoint === '/internal/group-probe' && !row.user_id" class="badge-primary">{{ t('channelMonitorV2.probes.title') }}</StatusBadge>
           <div v-else class="text-sm">
             <span v-if="observerMode" class="font-medium text-gray-900 dark:text-white">{{ row.user?.email || "-" }}</span>
             <button

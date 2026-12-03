@@ -272,3 +272,48 @@ func TestGeminiNativeBillingAfterExistingDownstreamBytesDoesNotFailOver(t *testi
 	require.Contains(t, rec.Body.String(), UpstreamBillingExhaustedClientMessage)
 	require.NotContains(t, rec.Body.String(), "provider account balance exhausted")
 }
+
+func TestGeminiVertexMessagesBillingStreamFailsOverBeforeWritingHeaders(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	c, rec := newGeminiNativeTestContext(t)
+	svc := &GeminiMessagesCompatService{}
+
+	result, err := svc.handleStreamingResponseWithAntigravity(
+		c,
+		geminiBillingStreamResponse("data: "+geminiStreamBillingError+"\n\n"),
+		time.Now(),
+		"claude-test",
+		geminiBillingResponseContext{account: geminiSignalTestAccount(), requestID: "req-billing", model: "gemini-test"},
+	)
+
+	assertGeminiBillingFailoverBeforeWrite(t, c, rec.Body.String(), result, err)
+}
+
+func TestGeminiVertexMessagesBillingAfterOutputReturnsSanitizedErrorAndTerminalUsage(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	c, rec := newGeminiNativeTestContext(t)
+	svc := &GeminiMessagesCompatService{}
+	upstream := `data: {"candidates":[{"content":{"parts":[{"text":"partial"}]}}],"usageMetadata":{"promptTokenCount":5,"candidatesTokenCount":2,"totalTokenCount":7}}` + "\n\n" +
+		"data: " + geminiStreamBillingError + "\n\n"
+
+	result, err := svc.handleStreamingResponseWithAntigravity(
+		c,
+		geminiBillingStreamResponse(upstream),
+		time.Now(),
+		"claude-test",
+		geminiBillingResponseContext{account: geminiSignalTestAccount(), requestID: "req-billing", model: "gemini-test"},
+	)
+
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	require.Equal(t, 5, result.usage.InputTokens)
+	require.Equal(t, 9, result.usage.OutputTokens, "terminal billing frame usage must be retained")
+	require.True(t, IsResponseCommitted(c))
+	require.Equal(t, "text/event-stream", c.Writer.Header().Get("Content-Type"))
+	out := rec.Body.String()
+	require.Contains(t, out, `"text":"partial"`)
+	require.Contains(t, out, "event: error")
+	require.Contains(t, out, UpstreamBillingExhaustedClientMessage)
+	require.NotContains(t, out, "provider account balance exhausted")
+	require.NotContains(t, out, "insufficient_balance")
+}

@@ -394,6 +394,15 @@ func TestGeminiStreamingWriteFailureStopsAtCollectedUsage(t *testing.T) {
 					case "chat":
 						result, err = svc.ForwardAsChatCompletions(context.Background(), c, geminiVertexAPIKeyTestAccount(""), body)
 					}
+					if protocol == "messages" && tt.chunk == "" {
+						// The native Vertex renderer rejects an empty upstream stream
+						// before output; no usage or completion may be fabricated.
+						var failure *UpstreamFailoverError
+						require.ErrorAs(t, err, &failure)
+						require.Nil(t, result)
+						require.Zero(t, tail.reads)
+						return
+					}
 					require.NoError(t, err)
 					require.NotNil(t, result)
 					require.True(t, result.ClientDisconnect)

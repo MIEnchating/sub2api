@@ -1,13 +1,10 @@
 <template>
   <AppLayout>
     <div class="space-y-6">
-      <template v-if="showUsageControls">
-      <UsageStatsCards v-if="usageStats" :stats="usageStats" :show-account-cost="false" :strike-standard-cost="true" />
-
-      <p v-else class="card p-4 text-sm text-gray-500" role="status">
+      <UsageStatsCards v-if="showUsageControls && usageStats" :stats="usageStats" :show-account-cost="false" :strike-standard-cost="true" />
+      <p v-else-if="showUsageControls" class="card p-4 text-sm text-gray-500" role="status">
         {{ endpointStatsLoading ? t('common.loading') : t('usage.statsUnavailable') }}
       </p>
-      </template>
 
       <div v-if="showUsageControls" class="space-y-4">
         <div class="card p-4">

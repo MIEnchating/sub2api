@@ -774,12 +774,12 @@ func (r *userRepository) GetLatestUsedAtByUserIDs(ctx context.Context, userIDs [
 
 	// One bounded probe per user using idx_usage_logs_user_created.
 	const query = `
-		SELECT requested.user_id, latest.created_at
-		FROM unnest($1::bigint[]) AS requested(user_id)
+		SELECT u.user_id, latest.created_at
+		FROM unnest($1::bigint[]) AS u(user_id)
 		CROSS JOIN LATERAL (
 			SELECT created_at
 			FROM usage_logs
-			WHERE user_id = requested.user_id
+			WHERE user_id = u.user_id
 			ORDER BY created_at DESC
 			LIMIT 1
 		) AS latest

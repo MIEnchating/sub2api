@@ -812,11 +812,11 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 		if clientDisconnected {
 			return
 		}
-		if stripped, ok := stripOpenAISafetyReviewDetailsForClient(message); ok {
-			message = stripped
-		}
 		if accelerateHTTPSSE && !wroteDownstream {
 			publishHandshakeTurnState()
+		}
+		if stripped, ok := stripOpenAISafetyReviewDetailsForClient(message); ok {
+			message = stripped
 		}
 		frame := make([]byte, 0, len(message)+8)
 		frame = append(frame, "data: "...)
