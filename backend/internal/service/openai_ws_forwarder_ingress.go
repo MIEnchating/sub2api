@@ -1632,16 +1632,22 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				cancelLookup()
 				plaintextStored = lookupErr == nil && owner == account.ID
 			}
-			needsBridgeReplay := !smartStateful && !agentRecovery.storedContinuation(currentBridgePayload.clientPayloadRaw) &&
+			// Opaque agent history must reach the authoritative recovery gate with
+			// its original parent and input intact. A different live connection's
+			// replay chain cannot resolve that parent or authorize the send. begin
+			// checks ownership and wire integrity before the first physical write,
+			// and returns unsent evidence for a safe rebuild or recorded refusal.
+			nativeAgentContinuation := agentRecovery != nil && account.IsOpenAI() &&
+				len(openAIAgentRecoveryItemDigests(currentBridgePayload.payloadRaw)) > 0
+			needsBridgeReplay := !smartStateful && !nativeAgentContinuation && !agentRecovery.storedContinuation(currentBridgePayload.clientPayloadRaw) &&
 				!plaintextStored && (currentBridgePayload.previousResponseID != "" ||
 				(toolOutputCoverage.HasFunctionCallOutput && !toolOutputCoverage.ContextCoversAllCallIDs))
 			if needsBridgeReplay && historyLost {
 				return NewResponsesWSBridgeHistoryCloseError()
 			}
-			// HTTP cannot resolve an opaque parent unless this connection holds its
-			// replay chain, the platform handles continuations natively on HTTP bridge,
-			// or turn 1 sticky-routed to the API-key account bound to that response ID.
-			if parent := currentBridgePayload.previousResponseID; parent != "" {
+			// Parents outside the native agent gate require this connection's replay
+			// chain, platform-native HTTP continuations, or a turn-1 API-key binding.
+			if parent := currentBridgePayload.previousResponseID; parent != "" && !nativeAgentContinuation {
 				resolvedInConnection := parent == bridgeLastResponseID && bridgeReplayInputExists && len(bridgeReplayInput) > 0
 				resolvedBoundAPIKey := turn == 1 &&
 					account != nil &&

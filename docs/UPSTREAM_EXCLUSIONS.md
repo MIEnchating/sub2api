@@ -11,6 +11,28 @@
 
 历史迁移与校验和保持兼容。两个 fork 的新增迁移若与现有迁移或主上游撞号，需审查 DDL 及依赖、保留已发布文件，并验证从空库和现有库升级。
 
+## 2026-12-04 推送后 CI 集中修复（20261204T163001Z-718386，第 1/3 轮）
+
+逐项读取本轮失败清单指向的 `remote.log.JcwOd0` 中全部失败 job 日志。候选 `3c4692dec886b13edc31688bd2c5ec688aebcf68` 的 CI `47435748415` 只有 unit-test (0) 发生实际用例失败：
+
+- `TestIssue854OwnerContinuation/http_bridge/guard_live`：旧父响应检查先以 1008 拒绝，`OpenAIWSClientCloseError` 没有底层 recovery cause，出现 `An error is expected but got nil`。
+- `TestIssue854OwnerFailurePersistence/http_bridge/guard`：同一提前拒绝没有进入 recovery 失败记录，出现 `ISSUE854_FAILURE_NOT_PERSISTED`，期望一条记录、实际零条。
+- `test` 汇总 job 因 `UNIT_RESULT=failure` 连带失败，无独立产品错误。其他三个 unit 分片、integration、lint、frontend、shell、prism-adapter 和 release-helpers 均成功。
+
+共同原因是 HTTP bridge 的本连接父响应/历史重建路径抢先处理原生加密 agent 历史。现在仅对已接入 recovery manager 的 OpenAI 原生加密历史保留父响应和输入，禁止混入当前连接的无关 warmup 历史，交给已有 `begin` 在真实发送之前核对 owner、响应绑定、权限、工具来源和最终字节。只有既有发送前证据可触发安全重建；禁用恢复或校验拒绝仍走结构化失败及运维记录。普通明文父响应检查、smart session 边界、并发/计费、账号准入、权限及日志脱敏规则保留。两个原失败用例及其断言均未修改。
+
+Release 工作流、打包归档、校验和、源码提交绑定及更新清单 19 项回归、发布恢复 6 项、功能排除规则 12 项和镜像脚本语法检查通过，没有需要修改的发布元数据。版本保持 `2026.10.23`，本轮未发布新版本。
+
+使用已有三上游引用核对，79 个主上游原生批量/异步/意图专属文件逐字节一致，64 个 fork 生图排除路径及两个共享账号池排除路径均不存在；合并前目标的 606 份 SQL、发布基准的 354 份 SQL 及 38 个历史 checksum 字面值全部保留。本轮无新增排除路径或数据库修改。功能排除检查通过；真实冲突标记、未合并项及临时索引的增量/累计空白检查通过，真实索引未变。
+
+Go 1.27.4 完整后端 server 构建通过；服务层使用全部 1,239 个生产文件及 267 个原测试/依赖文件，14 个顶层用例、含子用例 101 项通过，覆盖真实发送前绑定复验、实际出站字节完整性、未发送重建证据、混合 owner 最终校验、工具证明、独立任务隔离和诊断脱敏。
+
+服务包增量 lint 首次使用系统默认的 golangci-lint 2.13.0，因无法读取 Go 1.27.4 的 export data version 5（仅支持 4）而失败；其连带 typecheck 错误不作为业务代码错误处理。随后使用外层提供的 Go 1.27.4 / golangci-lint 2.14.0，执行 `run ./internal/service --tests=false --new-from-rev=HEAD --timeout=8m`，超过八分钟预算仍未返回结果且无诊断输出，已中断并返回 130，不能计为 lint 通过；完整 lint 留给外层验证。
+
+定向编译还包含全部 138 个 handler 生产文件及 69 个原测试/依赖文件。两个原失败测试的全部 25 个子用例因 `requires isolated real redis-server` 跳过，不能计为复验通过。扩大集合的 `TestOpenAI409WSAmbiguousOracleMutations/http_bridge/valid`、`TestOpenAIWSHTTPBridgeHistoryOverLimitReconnectsWithFullInput/connection` 在 `httptest.NewServer` 创建监听时因 `listen tcp6 [::1]:0: socket: operation not permitted` 中止，尚未执行业务断言；没有删除测试或规避沙箱限制。完整验证由外层执行。
+
+证据位于 `/tmp/dec04-ci-repair/`，发布回归日志为 `/tmp/dec04-ci-repair-release.log`。本轮仅修改工作树，未 fetch、提交、推送、打标签、发布、重启服务或访问密钥。
+
 ## 2026-12-04 候选全量验证集中修复（20261204T163001Z-718386，第 1/3 轮）
 
 逐一读取普通测试 `2iOpG7`、unit `JjoRNv`、integration `kU0GgO` 和 lint `eIuB7I` 四份独立日志；全部失败按以下共同原因集中修复：
