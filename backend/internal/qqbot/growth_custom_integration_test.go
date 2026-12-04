@@ -10,6 +10,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// Compatibility helper for integration tests of the former text-only entry point.
+// Production commands now consume processGrowthReport's structured result.
+func (s *Service) growthTasks(ctx context.Context, c Config, j Job) (string, error) {
+	text, _, err := s.processGrowthTasks(ctx, c, j, time.Now(), true)
+	return text, err
+}
+
 func TestGrowthCustomTargetsAndRetainedClaims(t *testing.T) {
 	ctx := context.Background()
 	db := testDB(t)

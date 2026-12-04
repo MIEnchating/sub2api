@@ -699,7 +699,13 @@ type ForwardResult struct {
 	// UpstreamHeaders 是直接上游的响应头，用于按账户配置解析上游请求标识。
 	UpstreamHeaders http.Header
 	Usage           ClaudeUsage
-	Model           string
+	// UsageUnavailable preserves unknown metering; it must never create a zero-cost success.
+	UsageUnavailable bool
+	// Numeric zero and unknown remain distinct, including partial/cache-only usage.
+	PassthroughUsage   *AnthropicPayloadUsage
+	UsageIncomplete    bool
+	UpstreamHTTPStatus int
+	Model              string
 	// UpstreamModel is the actual upstream model after mapping.
 	// Prefer empty when it is identical to Model; persistence normalizes equal values away as no-op mappings.
 	UpstreamModel string
@@ -808,6 +814,7 @@ type UpstreamFailoverError struct {
 	ResponseHeaders              http.Header   // 上游响应头，用于透传 cf-ray/cf-mitigated/content-type 等诊断信息
 	ForceCacheBilling            bool          // Antigravity 粘性会话切换时设为 true
 	RetryableOnSameAccount       bool          // 临时性错误（如 Google 间歇性 400、空响应），应在同一账号上重试 N 次再切换
+	UpstreamRetryAfter           time.Duration // Uncapped provider hint, used to bound retry decisions.
 	SameAccountRetryDelay        time.Duration // 同账号重试的最小间隔；零值使用 handler 默认值
 	SameAccountRetryDeadline     time.Time     // 同账号重试截止时间；零值表示仅受 retryLimit 限制
 	SameAccountRetryMax          int           // 可选的错误级同账号重试上限，低于 handler 默认预算时优先采用
@@ -938,6 +945,9 @@ type GatewayService struct {
 	userGroupRateSF       singleflight.Group
 	modelsListCache       *gocache.Cache
 	modelsListCacheTTL    time.Duration
+
+	modelAvailabilityDiagCache modelAvailabilityDiagnosisCache
+
 	settingService        *SettingService
 	responseHeaderFilter  *responseheaders.CompiledHeaderFilter
 	debugModelRouting     atomic.Bool

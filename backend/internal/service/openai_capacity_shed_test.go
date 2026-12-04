@@ -233,20 +233,83 @@ func TestOpenAIHTTPCapacityShedIsRequestScopedForOAuthAccounts(t *testing.T) {
 
 func TestOpenAICapacityShedHonorsRetryAfter(t *testing.T) {
 	for _, test := range []struct {
-		name    string
-		headers http.Header
-		body    string
-		want    time.Duration
+		name               string
+		headers            http.Header
+		body               string
+		callerSameAccount  bool
+		wantDelay          time.Duration
+		wantUpstreamHint   time.Duration
+		wantSameAccountTry bool
 	}{
-		{name: "http seconds", headers: http.Header{"Retry-After": []string{"6"}}, want: 6 * time.Second},
-		{name: "http milliseconds", headers: http.Header{"Retry-After-Ms": []string{"6000"}}, want: 6 * time.Second},
-		{name: "body seconds", body: `{"error":{"headers":{"retry-after":"7"},"message":"Our servers are currently overloaded. Please try again later."}}`, want: 7 * time.Second},
-		{name: "body milliseconds", body: `{"response":{"error":{"headers":{"retry-after-ms":"7000"},"message":"Our servers are currently overloaded. Please try again later."}}}`, want: 7 * time.Second},
-		{name: "bounded", headers: http.Header{"Retry-After": []string{"60"}}, want: openAIRequestScopedRetryMaxDelay},
-		{name: "overflowing seconds", headers: http.Header{"Retry-After": []string{"1000000000000000000"}}, want: openAIRequestScopedRetryMaxDelay},
-		{name: "overflowing milliseconds", headers: http.Header{"Retry-After-Ms": []string{"1000000000000000000"}}, want: openAIRequestScopedRetryMaxDelay},
-		{name: "overflowing body seconds", body: `{"error":{"headers":{"retry-after":"1000000000000000000"},"message":"Our servers are currently overloaded. Please try again later."}}`, want: openAIRequestScopedRetryMaxDelay},
-		{name: "overflowing body milliseconds", body: `{"response":{"error":{"headers":{"retry-after-ms":"1000000000000000000"},"message":"Our servers are currently overloaded. Please try again later."}}}`, want: openAIRequestScopedRetryMaxDelay},
+		{
+			name:               "missing retry-after keeps same-account retry",
+			body:               `{"error":{"code":"server_is_overloaded","message":"Our servers are currently overloaded. Please try again later."}}`,
+			wantDelay:          0,
+			wantUpstreamHint:   0,
+			wantSameAccountTry: true,
+		},
+		{
+			name:               "http seconds within budget",
+			headers:            http.Header{"Retry-After": []string{"6"}},
+			wantDelay:          6 * time.Second,
+			wantUpstreamHint:   6 * time.Second,
+			wantSameAccountTry: true,
+		},
+		{
+			name:               "http milliseconds within budget",
+			headers:            http.Header{"Retry-After-Ms": []string{"6000"}},
+			wantDelay:          6 * time.Second,
+			wantUpstreamHint:   6 * time.Second,
+			wantSameAccountTry: true,
+		},
+		{
+			name:               "body seconds within budget",
+			body:               `{"error":{"headers":{"retry-after":"7"},"message":"Our servers are currently overloaded. Please try again later."}}`,
+			wantDelay:          7 * time.Second,
+			wantUpstreamHint:   7 * time.Second,
+			wantSameAccountTry: true,
+		},
+		{
+			name:               "body milliseconds within budget",
+			body:               `{"response":{"error":{"headers":{"retry-after-ms":"7000"},"message":"Our servers are currently overloaded. Please try again later."}}}`,
+			wantDelay:          7 * time.Second,
+			wantUpstreamHint:   7 * time.Second,
+			wantSameAccountTry: true,
+		},
+		{
+			name:               "exact max delay boundary still retries same account",
+			headers:            http.Header{"Retry-After": []string{"8"}},
+			wantDelay:          openAIRequestScopedRetryMaxDelay,
+			wantUpstreamHint:   openAIRequestScopedRetryMaxDelay,
+			wantSameAccountTry: true,
+		},
+		{
+			name:               "long http retry-after skips non-pool same-account retry",
+			headers:            http.Header{"Retry-After": []string{"60"}},
+			wantDelay:          openAIRequestScopedRetryMaxDelay,
+			wantUpstreamHint:   60 * time.Second,
+			wantSameAccountTry: false,
+		},
+		{
+			name:               "long event retry-after skips non-pool same-account retry",
+			body:               `{"type":"error","error":{"code":"server_is_overloaded","message":"Our servers are currently overloaded. Please try again later.","headers":{"retry-after":"315"}}}`,
+			wantDelay:          openAIRequestScopedRetryMaxDelay,
+			wantUpstreamHint:   315 * time.Second,
+			wantSameAccountTry: false,
+		},
+		{
+			name:               "pool-mode caller retains bounded same-account retry on long hint",
+			body:               `{"type":"error","error":{"code":"server_is_overloaded","message":"Our servers are currently overloaded. Please try again later.","headers":{"retry-after":"315"}}}`,
+			callerSameAccount:  true,
+			wantDelay:          openAIRequestScopedRetryMaxDelay,
+			wantUpstreamHint:   315 * time.Second,
+			wantSameAccountTry: true,
+		},
+
+		{name: "overflowing seconds", headers: http.Header{"Retry-After": []string{"1000000000000000000"}}, wantDelay: openAIRequestScopedRetryMaxDelay, wantUpstreamHint: time.Duration(1<<63 - 1), wantSameAccountTry: false},
+		{name: "overflowing milliseconds", headers: http.Header{"Retry-After-Ms": []string{"1000000000000000000"}}, wantDelay: openAIRequestScopedRetryMaxDelay, wantUpstreamHint: time.Duration(1<<63 - 1), wantSameAccountTry: false},
+		{name: "overflowing body seconds", body: `{"error":{"headers":{"retry-after":"1000000000000000000"},"message":"Our servers are currently overloaded. Please try again later."}}`, wantDelay: openAIRequestScopedRetryMaxDelay, wantUpstreamHint: time.Duration(1<<63 - 1), wantSameAccountTry: false},
+		{name: "overflowing body milliseconds", body: `{"response":{"error":{"headers":{"retry-after-ms":"1000000000000000000"},"message":"Our servers are currently overloaded. Please try again later."}}}`, wantDelay: openAIRequestScopedRetryMaxDelay, wantUpstreamHint: time.Duration(1<<63 - 1), wantSameAccountTry: false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			failoverErr := newOpenAIUpstreamFailoverError(
@@ -254,10 +317,12 @@ func TestOpenAICapacityShedHonorsRetryAfter(t *testing.T) {
 				test.headers,
 				[]byte(test.body),
 				"Our servers are currently overloaded. Please try again later.",
-				false,
+				test.callerSameAccount,
 			)
 			require.True(t, failoverErr.RequestScopedTransient)
-			require.Equal(t, test.want, failoverErr.SameAccountRetryDelay)
+			require.Equal(t, test.wantDelay, failoverErr.SameAccountRetryDelay)
+			require.Equal(t, test.wantUpstreamHint, failoverErr.UpstreamRetryAfter)
+			require.Equal(t, test.wantSameAccountTry, failoverErr.RetryableOnSameAccount)
 		})
 	}
 }
@@ -347,19 +412,88 @@ func TestOpenAIOAuthCapacityShedPreservesRetryAfterAndDeadline(t *testing.T) {
 					test.headers, []byte(test.body), "Our servers are currently overloaded.", false, false)
 			}
 			err := build()
-			require.True(t, err.RetryableOnSameAccount)
+			require.Equal(t, test.name != "bounded", err.RetryableOnSameAccount)
 			require.True(t, err.RequestScopedTransient)
-			require.False(t, err.SameAccountRetryDeadline.IsZero())
+			require.Equal(t, test.name == "bounded", err.SameAccountRetryDeadline.IsZero())
 			require.Equal(t, test.want, err.SameAccountRetryDelay)
 
 			startedAt := time.Now().Add(-openAIOAuth429RetryWindow + time.Second)
 			svc.openaiOAuth429RetryStartedAt.Store(account.ID, startedAt)
 			err = build()
-			require.Equal(t, startedAt.Add(openAIOAuth429RetryWindow), err.SameAccountRetryDeadline)
+			if test.name == "bounded" {
+				require.True(t, err.SameAccountRetryDeadline.IsZero())
+			} else {
+				require.Equal(t, startedAt.Add(openAIOAuth429RetryWindow), err.SameAccountRetryDeadline)
+			}
 			// A nearly exhausted retry window must not shorten an upstream minimum.
 			require.Equal(t, test.want, err.SameAccountRetryDelay)
 		})
 	}
+}
+
+func TestOpenAIStreamCapacityShedLongRetryAfterSkipsSameAccountReplay(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, passthrough := range []bool{false, true} {
+		for _, tc := range []struct {
+			name            string
+			retryAfter      string
+			poolMode        bool
+			wantSameAccount bool
+			wantHint        time.Duration
+		}{
+			{name: "short_7s_oauth", retryAfter: "7", wantSameAccount: true, wantHint: 7 * time.Second},
+			{name: "long_315s_oauth_switches", retryAfter: "315", wantSameAccount: false, wantHint: 315 * time.Second},
+			{name: "long_315s_pool_keeps_retry", retryAfter: "315", poolMode: true, wantSameAccount: true, wantHint: 315 * time.Second},
+		} {
+			t.Run(fmt.Sprintf("passthrough=%t/%s", passthrough, tc.name), func(t *testing.T) {
+				svc := &OpenAIGatewayService{cfg: &config.Config{Gateway: config.GatewayConfig{MaxLineSize: defaultMaxLineSize}}}
+				rec := httptest.NewRecorder()
+				c, _ := gin.CreateTestContext(rec)
+				c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+				stream := strings.Join([]string{
+					"event: response.created",
+					`data: {"type":"response.created","response":{"id":"resp_1"}}`,
+					"",
+					"event: error",
+					fmt.Sprintf(`data: {"type":"error","error":{"type":"service_unavailable_error","code":"server_is_overloaded","message":"Our servers are currently overloaded. Please try again later.","headers":{"retry-after":%q}}}`, tc.retryAfter),
+					"",
+				}, "\n")
+				resp := &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{},
+					Body:       io.NopCloser(strings.NewReader(stream)),
+				}
+				account := &Account{ID: 1, Platform: PlatformOpenAI, Type: AccountTypeOAuth, Name: "acc"}
+				if tc.poolMode {
+					account.Type = AccountTypeAPIKey
+					account.Credentials = map[string]any{"pool_mode": true}
+				}
+				var err error
+				if passthrough {
+					_, err = svc.handleStreamingResponsePassthrough(c.Request.Context(), resp, c, account, time.Now(), "model", "model")
+				} else {
+					_, err = svc.handleStreamingResponse(c.Request.Context(), resp, c, account, time.Now(), "model", "model")
+				}
+				var failoverErr *UpstreamFailoverError
+				require.ErrorAs(t, err, &failoverErr)
+				require.True(t, failoverErr.RequestScopedTransient)
+				require.Equal(t, tc.wantSameAccount, failoverErr.RetryableOnSameAccount)
+				require.Equal(t, tc.wantHint, failoverErr.UpstreamRetryAfter)
+			})
+		}
+	}
+}
+
+func TestOpenAIOAuth429WrappedCapacityShedLongRetryAfterSkipsDeadlineWindow(t *testing.T) {
+	svc := &OpenAIGatewayService{}
+	account := &Account{ID: 921, Platform: PlatformOpenAI, Type: AccountTypeOAuth}
+	payload := []byte(`{"type":"error","error":{"type":"rate_limit_error","code":"slow_down","message":"Our servers are currently overloaded. Please try again later.","headers":{"retry-after":"315"}}}`)
+	err := svc.newOpenAIAccountFailoverError(account, http.StatusTooManyRequests, nil, payload, "Our servers are currently overloaded. Please try again later.", false, false)
+
+	require.True(t, err.RequestScopedTransient)
+	require.False(t, err.RetryableOnSameAccount)
+	require.True(t, err.SameAccountRetryDeadline.IsZero())
+	require.Equal(t, 315*time.Second, err.UpstreamRetryAfter)
 }
 
 // 上游降载的真实序列是「event: error → event: response.failed」。error 帧不算
@@ -829,10 +963,11 @@ func TestOpenAIStreamBareErrorAfterOutputIsRecorded(t *testing.T) {
 // 依赖其原码解析重试延时）必须原样保留。
 func TestSanitizeOpenAICapacityShedErrorCodeForClient(t *testing.T) {
 	cases := []struct {
-		name        string
-		payload     string
-		wantChanged bool
-		wantContain string
+		name           string
+		payload        string
+		wantChanged    bool
+		wantContain    string
+		wantNotContain []string
 	}{
 		{
 			name:        "failed事件嵌套code改写",
@@ -859,10 +994,25 @@ func TestSanitizeOpenAICapacityShedErrorCodeForClient(t *testing.T) {
 			wantContain: `"code":"server_error"`,
 		},
 		{
-			name:        "rate_limit不改写",
-			payload:     `{"type":"response.failed","response":{"error":{"code":"rate_limit_exceeded","message":"try again in 3s"}}}`,
-			wantChanged: false,
-			wantContain: `"code":"rate_limit_exceeded"`,
+			name:           "剥离error帧headers中的retry-after并清理空headers",
+			payload:        `{"type":"error","error":{"code":"server_is_overloaded","headers":{"retry-after":"326","retry-after-ms":"326000"},"message":"Our servers are currently overloaded. Please try again later.","type":"service_unavailable_error"},"sequence_number":3}`,
+			wantChanged:    true,
+			wantContain:    `"code":"server_error"`,
+			wantNotContain: []string{`"retry-after"`, `"retry-after-ms"`, `"headers"`},
+		},
+		{
+			name:           "上游中转已改写为server_error时仍剥离retry-after与直接重试延时字段",
+			payload:        `{"type":"error","error":{"code":"server_error","headers":{"retry-after":"326","retry-after-ms":"326000","x-request-id":"req_123"},"retry_after":326,"resets_in_seconds":326,"message":"Our servers are currently overloaded. Please try again later.","type":"service_unavailable_error"},"sequence_number":3}`,
+			wantChanged:    true,
+			wantContain:    `"x-request-id":"req_123"`,
+			wantNotContain: []string{`"retry-after"`, `"retry-after-ms"`, `"retry_after"`, `"resets_in_seconds"`},
+		},
+		{
+			name:           "rate_limit保留原码与retry-after",
+			payload:        `{"type":"response.failed","response":{"error":{"code":"rate_limit_exceeded","headers":{"retry-after":"30"},"resets_in_seconds":30,"message":"try again in 30s"}}}`,
+			wantChanged:    false,
+			wantContain:    `"retry-after":"30"`,
+			wantNotContain: nil,
 		},
 		{
 			name:        "普通server_error不改写",
@@ -886,6 +1036,9 @@ func TestSanitizeOpenAICapacityShedErrorCodeForClient(t *testing.T) {
 				require.NotContains(t, string(out), "server_is_overloaded")
 				require.NotContains(t, string(out), "slow_down")
 			}
+			for _, forbidden := range tc.wantNotContain {
+				require.NotContains(t, string(out), forbidden)
+			}
 		})
 	}
 }
@@ -900,4 +1053,17 @@ func TestCodexOutboundVersionHasSingleSource(t *testing.T) {
 	require.GreaterOrEqual(t, CompareVersions(codexCLIVersion, codexUpstreamMinVersion), 0,
 		"codexCLIVersion=%q 不得低于上游最低门槛 %q", codexCLIVersion, codexUpstreamMinVersion,
 	)
+}
+
+func TestOpenAIHTTPLongCapacityHintDoesNotReenableOAuthAffinityRetry(t *testing.T) {
+	svc := &OpenAIGatewayService{}
+	account := &Account{ID: 1, Platform: PlatformOpenAI, Type: AccountTypeOAuth}
+	failure := svc.newOpenAIHTTPAccountFailoverError(account, http.StatusServiceUnavailable,
+		http.Header{"Retry-After": []string{"315"}},
+		[]byte(`{"error":{"code":"server_is_overloaded","message":"Our servers are currently overloaded."}}`),
+		"Our servers are currently overloaded.", false, false)
+	require.True(t, failure.IsOpenAICapacityShed())
+	require.False(t, failure.RetryableOnSameAccount)
+	require.False(t, failure.SameAccountRetryOnly())
+	require.Equal(t, 315*time.Second, failure.UpstreamRetryAfter)
 }

@@ -79,23 +79,17 @@
               </button>
               <!-- Children -->
               <div v-if="!sidebarCollapsed && isGroupExpanded(item)" class="mb-1 ml-4 border-l border-gray-200 pl-2 dark:border-dark-600">
-                <div v-for="child in item.children" :key="child.path" class="relative">
-                  <router-link
-                    :to="child.path"
-                    class="sidebar-link mb-0.5 py-1.5 text-sm"
-                    :class="{ 'sidebar-link-active': route.path === child.path }"
-                    @click="handleMenuItemClick(child.path)"
-                  >
-                    <component :is="child.icon" class="h-4 w-4 flex-shrink-0" />
-                    <span>{{ child.label }}</span>
-                  </router-link>
-                  <NewFeatureBadge
-                    v-if="child.noticeId"
-                    :notice-id="child.noticeId"
-                    :user-id="authStore.user?.id"
-                    class="absolute right-2 top-1/2 z-10 -translate-y-1/2"
-                  />
-                </div>
+                <router-link
+                  v-for="child in item.children"
+                  :key="child.path"
+                  :to="child.path"
+                  class="sidebar-link mb-0.5 py-1.5 text-sm"
+                  :class="{ 'sidebar-link-active': isChildActive(child) }"
+                  @click="handleMenuItemClick(child.path)"
+                >
+                  <component :is="child.icon" class="h-4 w-4 flex-shrink-0" />
+                  <span>{{ child.label }}</span>
+                </router-link>
               </div>
             </template>
             <!-- Normal item (no children) -->
@@ -247,6 +241,7 @@ import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 
 interface NavItem {
   path: string
+  activePaths?: string[]
   label: string
   icon: unknown
   iconSvg?: string
@@ -934,11 +929,9 @@ const adminNavItems = computed((): NavItem[] => {
       path: '/admin/qqbot', label: t('qqbot.title'), icon: BellIcon, expandOnly: true,
       children: [
         { path: '/admin/qqbot/overview', label: t('qqbot.workspace.overview'), icon: BellIcon },
-        { path: '/admin/qqbot/reports', label: t('qqbot.reports.title'), icon: OrderIcon },
-        { path: '/admin/qqbot/config', label: t('qqbot.basicConfig'), icon: BellIcon },
+        { path: '/admin/qqbot/config', activePaths: ['/admin/qqbot/setup'], label: t('qqbot.basicConfig'), icon: BellIcon },
         { path: '/admin/qqbot/groups', label: t('qqbot.workspace.groups'), icon: UsersIcon },
-        { path: '/admin/qqbot/activities', label: t('qqbot.activitiesTitle'), icon: GiftIcon },
-        { path: '/admin/qqbot/bindings', label: t('qqbot.workspace.members'), icon: UsersIcon },
+        { path: '/admin/qqbot/activities', activePaths: ['/admin/qqbot/bindings', '/admin/qqbot/reports'], label: t('qqbot.simplified.operations'), icon: GiftIcon },
         { path: '/admin/qqbot/records', label: t('qqbot.workspace.records'), icon: OrderIcon },
       ],
     },
@@ -1066,9 +1059,13 @@ function isActive(path: string): boolean {
   return route.path === path || route.path.startsWith(path + '/')
 }
 
+function isChildActive(item: NavItem): boolean {
+  return route.path === item.path || Boolean(item.activePaths?.includes(route.path))
+}
+
 function isGroupActive(item: NavItem): boolean {
   if (!item.children) return false
-  return item.children.some(child => route.path === child.path)
+  return item.children.some(isChildActive)
 }
 
 function isGroupExpanded(item: NavItem): boolean {

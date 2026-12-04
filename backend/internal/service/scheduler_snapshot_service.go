@@ -409,6 +409,9 @@ func (s *SchedulerSnapshotService) hydrateSelectedAccount(ctx context.Context, g
 	if s.cfg.SimpleModeGroupIsolationEnabled() && !hydrated.matchesSchedulingGroup(groupID) {
 		return nil, ErrNoAvailableAccounts
 	}
+	if account.SelectedProxyID > 0 {
+		return hydrated.WithProxyRoute(account.SelectedProxyID)
+	}
 	return hydrated, nil
 }
 
@@ -1145,7 +1148,7 @@ func (s *SchedulerSnapshotService) prepareBucketWriteTasks(ctx context.Context, 
 	for _, bucket := range buckets {
 		token, err := s.cache.CaptureBucketWriteToken(ctx, bucket)
 		if err != nil {
-			if isStrictOutboxPublication(ctx) && errors.Is(err, ErrSchedulerBucketRetired) && bucket.GroupID > 0 && !s.isRunModeSimple() {
+			if isStrictOutboxPublication(ctx) && errors.Is(err, ErrSchedulerBucketRetired) && bucket.GroupID > 0 && !s.cfg.UsesSharedSimpleModePool() {
 				// A delayed account event can refer to a now-deleted group. Recheck
 				// authority under the existing lifecycle lease; do not reopen it
 				// from the event payload or retain an already-retired group forever.
@@ -1739,6 +1742,8 @@ func (s *SchedulerSnapshotService) loadAccountsFromDB(ctx context.Context, bucke
 		return nil, ErrSchedulerCacheNotReady
 	}
 	var groupID *int64
+	// Simple-mode request buckets are already normalized to zero. Historical
+	// positive-group buckets must keep their own membership during rebuilds.
 	if bucket.GroupID > 0 {
 		groupID = &bucket.GroupID
 	}
@@ -2039,8 +2044,4 @@ func schedulableAccountValues(accounts []Account) []Account {
 		}
 	}
 	return out
-}
-
-func (s *SchedulerSnapshotService) isRunModeSimple() bool {
-	return s.cfg.UsesSharedSimpleModePool()
 }

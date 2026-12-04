@@ -288,7 +288,8 @@ func TestRewardHardBudgetSerializesAcrossMembersAndPreservesEntitlements(t *test
 }
 func TestRewardBudgetRejectsWholeLotteryBatchWithoutConsumingChances(t *testing.T) {
 	ctx := context.Background()
-	s, db, c, uid, _ := lotteryFixture(t, 30)
+	s, db, c, uid, _ := lotteryFixture(t, 3)
+	grantFixtureLotteryChances(t, db, uid, 3)
 	budget := 1.0
 	c.RewardBudgetDaily = &budget
 	_, err := s.SaveConfig(ctx, c)

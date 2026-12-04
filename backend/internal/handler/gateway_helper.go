@@ -366,10 +366,8 @@ func (h *ConcurrencyHelper) AcquireUserSlotForGroupWithWait(ctx context.Context,
 	if acquired {
 		return release, nil
 	}
-	queueLimit := service.CalculateMaxWait(maxConcurrency) - maxConcurrency
-	if queueLimit < 1 {
-		queueLimit = 1
-	}
+
+	queueLimit := userSlotQueueLimit(maxConcurrency, groupMax)
 	canWait, err := h.IncrementWaitCount(ctx, userID, queueLimit)
 	if err != nil {
 		return nil, err
@@ -487,14 +485,7 @@ func (h *ConcurrencyHelper) acquireUserSlotWithWaitTimeout(c *gin.Context, userI
 		return combine(releaseFunc), nil
 	}
 
-	waitLimit := maxConcurrency
-	if groupMax > 0 && (waitLimit <= 0 || groupMax < waitLimit) {
-		waitLimit = groupMax
-	}
-	queueLimit := service.CalculateMaxWait(waitLimit) - waitLimit
-	if queueLimit < 1 {
-		queueLimit = 1
-	}
+	queueLimit := userSlotQueueLimit(maxConcurrency, groupMax)
 	canWait, err := h.IncrementWaitCount(ctx, userID, queueLimit)
 	if err != nil {
 		return nil, err
@@ -772,4 +763,12 @@ func (h *ConcurrencyHelper) acquireAccountRoute(ctx context.Context, id int64, l
 		return h.concurrencyService.AcquireAccountRoute(ctx, accounts[0], limit)
 	}
 	return h.concurrencyService.AcquireAccountSlot(ctx, id, limit)
+}
+
+func userSlotQueueLimit(maxConcurrency, groupMax int) int {
+	waitLimit := maxConcurrency
+	if groupMax > 0 && (waitLimit <= 0 || groupMax < waitLimit) {
+		waitLimit = groupMax
+	}
+	return max(1, service.CalculateMaxWait(waitLimit)-waitLimit)
 }

@@ -218,8 +218,19 @@ func runOpenAIWSContextWindowSession(t *testing.T, header, first, second, third 
 	}
 	require.Equal(t, "resp_ingress_turn_2", captureConn.writes[2]["previous_response_id"], "same or missing window must preserve the new continuation")
 	if header != "" {
-		metadata, ok := captureConn.writes[1]["client_metadata"].(map[string]any)
-		require.True(t, ok)
-		require.Equal(t, headers.Get(openAIWSTurnMetadataHeader), metadata[openAIWSTurnMetadataHeader], "window detection must preserve handshake identity normalization")
+		require.Equal(t, headers.Get(openAIWSTurnMetadataHeader), captureDialer.lastHeaders.Get(openAIWSTurnMetadataHeader), "the upstream handshake keeps its initial session identity")
+	}
+	for _, i := range []int{1, 2} {
+		payload, err := json.Marshal(captureConn.writes[i])
+		require.NoError(t, err)
+		wantWindow := second
+		if i == 2 && third != "" {
+			wantWindow = third
+		}
+		require.Equal(t, wantWindow, openAIWSPayloadCodexWindowID(payload), "each turn must carry the current frame window, including after omission")
+		if !direct {
+			metadata := gjson.GetBytes(payload, "client_metadata."+openAIWSTurnMetadataHeader).String()
+			require.Equal(t, wantWindow, gjson.Get(metadata, "window_id").String())
+		}
 	}
 }

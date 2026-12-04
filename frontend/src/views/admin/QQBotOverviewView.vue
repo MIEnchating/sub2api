@@ -3,7 +3,7 @@
     <QQCommunityNav />
     <div class="mx-auto max-w-6xl space-y-6">
       <div class="flex items-center justify-between gap-3"><h1 class="text-2xl font-semibold">{{ t('qqbot.workspace.overview') }}</h1><BaseButton class="btn-secondary" :disabled="loading" @click="load">{{ t('common.refresh') }}</BaseButton></div>
-      <section class="card flex flex-wrap items-center justify-between gap-4 border-primary-200 p-5"><div><h2 class="font-semibold">{{ t('qqbot.simple.setup') }}</h2><p class="mt-1 text-sm text-gray-500">{{ t('qqbot.simple.setupHelp') }}</p></div><div class="flex gap-2"><RouterLink to="/admin/qqbot/setup" class="btn btn-primary">{{ t('qqbot.simple.start') }}</RouterLink><RouterLink to="/admin/qqbot/records?tab=diagnostics" class="btn btn-secondary">{{ t('qqbot.simple.diagnostics') }}</RouterLink></div></section>
+      <section v-if="config && (!config.app_id || !config.app_secret_set)" class="card flex flex-wrap items-center justify-between gap-4 border-primary-200 p-5"><div><h2 class="font-semibold">{{ t('qqbot.simple.setup') }}</h2><p class="mt-1 text-sm text-gray-500">{{ t('qqbot.simple.setupHelp') }}</p></div><div class="flex gap-2"><RouterLink to="/admin/qqbot/setup" class="btn-primary">{{ t('qqbot.simple.start') }}</RouterLink><RouterLink to="/admin/qqbot/records?tab=diagnostics" class="btn-secondary">{{ t('qqbot.simple.diagnostics') }}</RouterLink></div></section>
       <p v-if="error" role="alert" class="rounded-lg bg-red-50 p-4 text-red-700">{{ error }}</p>
       <template v-if="overview && config">
         <p class="text-sm text-gray-500 dark:text-gray-400">{{ t('qqbot.workspace.overviewHelp', { day: overview.day }) }}</p>
@@ -22,7 +22,7 @@
           <h2 class="text-lg font-semibold">{{ t('qqbot.workspace.diagnose') }}</h2>
           <p class="text-sm text-gray-500 dark:text-gray-400">{{ t('qqbot.workspace.diagnoseHelp') }}</p>
           <form class="grid items-end gap-3 md:grid-cols-[1fr_2fr_auto]" @submit.prevent="diagnose">
-            <FormSelect v-model="group" required :aria-label="t('qqbot.group')" data-testid="qq-diagnose-group"><option value="">{{ t('qqbot.workspace.chooseGroup') }}</option><option v-for="id in groups" :key="id" :value="id">{{ config.group_policies?.find(p => p.group_id === id)?.label || id }}</option></FormSelect>
+            <FormSelect v-model="group"  required :aria-label="t('qqbot.group')" data-testid="qq-diagnose-group"><option value="">{{ t('qqbot.workspace.chooseGroup') }}</option><option v-for="id in groups" :key="id" :value="id">{{ groupCaption(id, config.group_policies?.find(p => p.group_id === id)?.label, groupNames[id]) }}</option></FormSelect>
             <QQMemberPicker v-model="member" :group-id="group" :app-id="config.app_id" :disabled="diagnosing" @select="selectMember" />
             <BaseButton class="btn-primary" :disabled="diagnosing">{{ t('qqbot.workspace.diagnoseAction') }}</BaseButton>
           </form>
@@ -36,12 +36,17 @@
 import BaseButton from '@/components/common/BaseButton.vue'
 import FormSelect from '@/components/common/FormSelect.vue'
 import QQCommunityNav from '@/components/admin/qqbot/QQCommunityNav.vue'
+import { useQQIdentityLabels } from '@/composables/useQQIdentityLabels'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import { qqbotAPI, type QQBotConfig, type QQBotRuntime, type QQOverview, type QQDiagnosticCheck, type QQMemberOption } from '@/api/qqbot'
+import { useQQGroupNames } from '@/composables/useQQGroupNames'
 import QQMemberPicker from '@/components/admin/qqbot/QQMemberPicker.vue'
+const { groupCaption } = useQQIdentityLabels()
 const { t } = useI18n()
+const route = useRoute()
 const config = ref<QQBotConfig>(), overview = ref<QQOverview>(), runtime = ref<QQBotRuntime>()
 const loading = ref(false), error = ref(''), diagnosing = ref(false), group = ref(''), member = ref('')
 const diagnosis = ref<{ checks: QQDiagnosticCheck[]; jobs: QQBotRuntime['jobs'] }>()
@@ -53,6 +58,10 @@ watch(() => config.value?.app_id, (current, previous) => {
 })
 function selectMember(selected: QQMemberOption) { group.value = selected.group_id; member.value = selected.member_id }
 const groups = computed(() => [...new Set([...(config.value?.allowed_groups || []), ...(runtime.value?.groups.map(g => g.id) || [])])])
+const { names: groupNames } = useQQGroupNames(() => {
+  const c = config.value
+  return c ? { appID: c.app_id, sandbox: c.sandbox, revision: c.section_versions?.connection || '', groups: groups.value } : null
+})
 const stats = computed(() => overview.value ? [
  { label: 'qqbot.workspace.chatRemaining', value: `${overview.value.chat_remaining} / ${config.value?.total_daily_chat_limit}` },
  { label: 'qqbot.workspace.todayFailures', value: overview.value.failed },
@@ -73,5 +82,8 @@ async function diagnose() {
  finally { if (current()) diagnosing.value = false }
 }
 onBeforeUnmount(() => { ++diagnosisRequest })
+watch([groups, () => route.query.group], ([available, selected]) => {
+ if (typeof selected === 'string' && available.includes(selected)) group.value = selected
+}, { immediate: true })
 onMounted(load)
 </script>

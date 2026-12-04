@@ -128,3 +128,22 @@ func TestExcelBPSWarmWorkerStartsBeforeTrafficAndStops(t *testing.T) {
 	svc.StartBPSWarmPool()
 	svc.StopBPSWarmPool()
 }
+
+func TestExcelBPSWarmPausedRequestProxyPreservesGlobalGates(t *testing.T) {
+	paused := *excelAccount()
+	paused.ID, paused.Concurrency = 1, 3
+	paused.Status, paused.Schedulable = StatusActive, false
+	paused.Extra = map[string]any{OpenAIProxyModeKey: OpenAIProxyModeRequest, OpenAIProxyIDsKey: []int64{22}}
+	legacy := *excelAccount()
+	legacy.ID, legacy.Concurrency = 2, 5
+	legacy.Status, legacy.Schedulable = StatusActive, true
+	legacy.Extra[ExcelBPSProxyModeKey] = ExcelBPSProxyModeRequest
+	legacy.Extra[ExcelBPSProxyIDsKey] = []int64{11}
+	disabled := paused
+	disabled.ID, disabled.Status = 3, StatusDisabled
+	managed, static, groups := excelBPSWarmTargets([]Account{paused, legacy, disabled}, false)
+	require.Zero(t, managed)
+	require.Equal(t, 3, static)
+	require.Equal(t, map[int64][]int64{1: {22}}, groups)
+	require.False(t, paused.Schedulable, "catalog warmup must not admit generation")
+}

@@ -104,9 +104,9 @@ func TestGatewayMessagesClaudeInitialSafetyRejection(t *testing.T) {
 				require.NoError(t, err)
 				first := terminalRecoveryStep{payload: "event: error\ndata: " + string(payload) + "\n\n"}
 				wantAccounts := []int64{9561}
-				// Preserve the existing explicit safeguard-message boundary as well
-				// as structured refusals; ordinary api_error text keeps its retry policy.
-				wantSuccess := tc.control == "http" || (!passthrough && (tc.control == "empty" || tc.control == "generic_text"))
+				// Explicit passthrough relays errors without retry; compatibility still
+				// stops at safeguard refusals while recovering ordinary transient errors.
+				wantSuccess := !passthrough && (tc.control == "http" || tc.control == "empty" || tc.control == "generic_text")
 				switch tc.control {
 				case "empty":
 					first.payload = ""
@@ -156,6 +156,29 @@ func TestGatewayMessagesClaudeInitialSafetyRejection(t *testing.T) {
 				h.Messages(c)
 				upstream.mu.Lock()
 				defer upstream.mu.Unlock()
+				if passthrough {
+					billing.mu.Lock()
+					defer billing.mu.Unlock()
+					require.Empty(t, billing.commands)
+					require.Empty(t, usage.created)
+					require.Zero(t, writer.afterWrite)
+					if tc.keepalive {
+						require.Empty(t, upstream.accounts, "do not POST after a committed compatibility prelude")
+					} else {
+						require.Equal(t, []int64{9561}, upstream.accounts)
+						require.Equal(t, int32(1), upstream.closed.Load())
+						if tc.fault != "write" {
+							require.Equal(t, first.payload, writer.Body.String())
+						}
+						if tc.fault != "" {
+							require.True(t, writer.failed)
+						}
+						if first.status != 0 {
+							require.Equal(t, first.status, writer.Code)
+						}
+					}
+					return
+				}
 				require.Equal(t, wantAccounts, upstream.accounts, "initial safety rejection cannot retry or switch accounts")
 				require.Equal(t, int32(len(steps)), upstream.closed.Load())
 				out := writer.Body.String()

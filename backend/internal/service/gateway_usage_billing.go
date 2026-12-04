@@ -92,6 +92,11 @@ type postUsageBillingParams struct {
 	// path that records only API-key 5h/1d/7d window usage. It must not trigger
 	// balance, subscription, account, platform, or lifetime-key-quota effects.
 	SimpleModeKeyRateLimitOnly bool
+	// DeductionKey identifies the committed billing request for balance-low
+	// notification dedup. It is set from the billing command so replays of the
+	// same deduction keep one notification key, while a later deduction that
+	// crosses the threshold again gets its own key.
+	DeductionKey string
 }
 
 var ErrSimpleModeKeyRateLimitBillingUnavailable = errors.New("simple mode api key rate-limit billing unavailable")
@@ -375,6 +380,9 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 	}
 
 	cmd := buildUsageBillingCommand(requestID, usageLog, p)
+	if cmd != nil {
+		p.DeductionKey = balanceNotifyDeductionKey(cmd.APIKeyID, cmd.RequestID)
+	}
 	// The fingerprint above retains the original monetary inputs. From here on,
 	// every customer-facing amount uses the exact same quantum as the SQL charge.
 	// Keep TotalCost and the independent account-cost multiplier untouched.
@@ -561,7 +569,7 @@ func notifyBalanceLow(ctx context.Context, p *postUsageBillingParams, deps *bill
 		"threshold", p.User.BalanceNotifyThreshold,
 		"result_has_new_balance", result != nil && result.NewBalance != nil,
 	)
-	deps.balanceNotifyService.CheckBalanceAfterDeduction(ctx, p.User, oldBalance, p.Cost.ActualCost)
+	deps.balanceNotifyService.CheckBalanceAfterDeductionWithKey(ctx, p.User, oldBalance, p.Cost.ActualCost, p.DeductionKey)
 }
 
 // resolveOldBalance returns the pre-deduction balance.
@@ -928,6 +936,10 @@ func logResponseModelBillingApplied(component string, account *Account, requestI
 // recordUsageCore 是 RecordUsage 的核心实现。
 func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsageCoreInput) error {
 	result := input.Result
+	if result == nil || result.UsageUnavailable || result.UsageIncomplete || (result.PassthroughUsage != nil && !result.PassthroughUsage.complete()) || (result.UpstreamHTTPStatus != 0 && (result.UpstreamHTTPStatus < 200 || result.UpstreamHTTPStatus >= 300)) {
+		InflightReservationFromContext(ctx).HoldUntilExpiry()
+		return errors.New("upstream usage unavailable; token usage was not recorded and request was not billed")
+	}
 	apiKey := input.APIKey
 	user := input.User
 	account := input.Account

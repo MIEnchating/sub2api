@@ -104,7 +104,7 @@ describe('CodexQuickConfigModal', () => {
 
     await wrapper.get('[data-testid="quick-config-catalog-mode"]').setValue('file')
     await flushPromises()
-    expect(fetchCodexModelsManifest).toHaveBeenCalledWith('https://example.com', 'sk-test', expect.any(AbortSignal), '0.166.0')
+    expect(fetchCodexModelsManifest).toHaveBeenCalledWith('https://example.com', 'sk-test', expect.any(AbortSignal))
     expect(wrapper.get('[data-testid="quick-config-catalog-loading"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="quick-config-copy"]').attributes('disabled')).toBeDefined()
 

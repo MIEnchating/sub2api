@@ -28,8 +28,17 @@ const (
 	rateLimitModeFixed         = "fixed"
 	checkPaidResultAlreadyPaid = "already_paid"
 	checkPaidResultCancelled   = "cancelled"
+	// checkPaidResultQueryFailed means the upstream status is unknown: the
+	// order may already be paid, so expiry must not close it yet.
+	checkPaidResultQueryFailed = "query_failed"
 
 	pendingPaymentReconcileLimit = 20
+
+	// paymentExpiryQueryRetryWindow bounds how long the expiry job keeps a
+	// timed-out order pending while the upstream status query keeps failing.
+	// After it the order expires anyway; a late success webhook still
+	// recovers it.
+	paymentExpiryQueryRetryWindow = time.Hour
 )
 
 type checkPaidOptions struct {
@@ -154,8 +163,13 @@ func (s *PaymentService) cancelCore(ctx context.Context, o *dbent.PaymentOrder, 
 		} else {
 			result = s.checkPaidWithOptions(ctx, o, checkPaidOptions{cancelIfUnpaid: true, freshUSDTRead: checkChainCancel})
 		}
-		if result == checkPaidResultAlreadyPaid {
+		switch result {
+		case checkPaidResultAlreadyPaid:
 			return checkPaidResultAlreadyPaid, nil
+		case checkPaidResultQueryFailed:
+			if fs == OrderStatusExpired && time.Since(o.ExpiresAt) < paymentExpiryQueryRetryWindow {
+				return checkPaidResultQueryFailed, nil
+			}
 		}
 		if checkChainCancel {
 			switch result {
@@ -264,7 +278,7 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
 	finishProviderCall()
 	if err != nil || resp == nil {
 		slog.Warn("query upstream failed", "orderID", o.ID, "error", err)
-		return ""
+		return checkPaidResultQueryFailed
 	}
 	if resp == nil {
 		return ""
@@ -567,6 +581,10 @@ func (s *PaymentService) ExpireTimedOutOrders(ctx context.Context) (int, error) 
 		outcome, _ := s.cancelCore(context.WithValue(ctx, easyPayBackgroundRecoveryKey{}, true), o, OrderStatusExpired, "system", "order expired")
 		if outcome == checkPaidResultAlreadyPaid {
 			slog.Info("order was paid during expiry", "orderID", o.ID)
+			continue
+		}
+		if outcome == checkPaidResultQueryFailed {
+			slog.Warn("upstream query failed, keeping order pending for the next expiry run", "orderID", o.ID)
 			continue
 		}
 		if outcome != "" {

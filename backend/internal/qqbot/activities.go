@@ -323,6 +323,22 @@ func (s *Service) saveActivityConfig(ctx context.Context, key string, lock int64
 		if e = checkConfigVersion(ctx, current); e != nil {
 			return e
 		}
+		next, ok := c.(LotteryConfig)
+		if !ok {
+			return errors.New("invalid lottery configuration")
+		}
+		if e = validateLottery(next); e != nil {
+			return e
+		}
+		c = next
+	case recommendationConfigKey:
+		current, e := readRecommendationConfig(ctx, tx)
+		if e != nil {
+			return e
+		}
+		if e = checkConfigVersion(ctx, current); e != nil {
+			return e
+		}
 	}
 	if err := validateCouponRewardTemplates(ctx, tx, c); err != nil {
 		return err

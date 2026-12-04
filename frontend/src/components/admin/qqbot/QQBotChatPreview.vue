@@ -7,7 +7,7 @@
       <label class="space-y-1 text-sm">{{ t('qqbot.group') }}
         <FormSelect v-model="group" data-testid="qq-preview-group">
           <option value="">{{ t('qqbot.workspace.chooseGroup') }}</option>
-          <option v-for="id in config.allowed_groups" :key="id" :value="id">{{ config.group_policies?.find(policy => policy.group_id === id)?.label || id }}</option>
+          <option v-for="id in config.allowed_groups" :key="id" :value="id">{{ groupCaption(id, config.group_policies?.find(policy => policy.group_id === id)?.label, names?.[id]) }}</option>
         </FormSelect>
       </label>
       <div>
@@ -45,11 +45,13 @@
 import BaseButton from '@/components/common/BaseButton.vue'
 import FormTextarea from '@/components/common/FormTextarea.vue'
 import FormSelect from '@/components/common/FormSelect.vue'
+import { useQQIdentityLabels } from '@/composables/useQQIdentityLabels'
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { qqbotAPI, type QQBotConfig, type QQChatPreviewResult, type QQMemberOption } from '@/api/qqbot'
 import QQMemberPicker from './QQMemberPicker.vue'
-const props = defineProps<{ config: QQBotConfig }>()
+const props = defineProps<{ config: QQBotConfig; names?: Record<string, string> }>()
+const { groupCaption } = useQQIdentityLabels()
 const { t, te } = useI18n()
 const group = ref(''), member = ref(''), question = ref(''), busy = ref(false), error = ref('')
 const result = ref<QQChatPreviewResult>()

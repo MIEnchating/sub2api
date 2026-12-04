@@ -27,6 +27,14 @@ func TestGroupProbeActivityAndLeases(t *testing.T) {
 		_, err := integrationDB.ExecContext(ctx, q, args...)
 		require.NoError(t, err)
 	}
+	t.Cleanup(func() {
+		exec("DELETE FROM ops_error_logs WHERE group_id=$1", group.ID)
+		exec("DELETE FROM usage_logs WHERE group_id=$1", group.ID)
+		exec("DELETE FROM api_keys WHERE id=$1", key.ID)
+		exec("DELETE FROM groups WHERE id=$1", group.ID)
+		exec("DELETE FROM users WHERE id=$1", user.ID)
+		exec("DELETE FROM accounts WHERE id=$1", acct.ID)
+	})
 	poll := func() { exec("UPDATE group_probes SET next_poll_at=now() WHERE group_id=$1", group.ID) }
 	claim := func(expect bool) *service.GroupProbeJob {
 		t.Helper()

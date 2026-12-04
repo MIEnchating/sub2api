@@ -148,7 +148,7 @@ import { useI18n } from 'vue-i18n'
 import { saveAs } from 'file-saver'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
-import { buildCodexModelCatalogUrl, fetchCodexModelsManifest, OPENAI_CODEX_CATALOG_CLIENT_VERSION } from '@/api/codex'
+import { buildCodexModelCatalogUrl, fetchCodexModelsManifest } from '@/api/codex'
 import {
   buildMacLinuxCodexQuickConfigScript,
   buildWindowsCmdCodexQuickConfigScript,
@@ -252,8 +252,7 @@ async function loadCatalog() {
     const result = await fetchCodexModelsManifest(
       props.baseUrl,
       props.apiKey,
-      controller.signal,
-      isOpenAI.value ? OPENAI_CODEX_CATALOG_CLIENT_VERSION : undefined
+      controller.signal
     )
     if (requestID !== catalogRequestID) return
     catalogContent.value = result.content

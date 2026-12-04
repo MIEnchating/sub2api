@@ -6,7 +6,7 @@ import { encodeUtf8Base64, escapeTomlBasicString } from '@/utils/codexQuickConfi
 
 export const GROK_CC_SWITCH_MODEL = 'grok-4.5'
 
-export type CcSwitchClientType = 'claude' | 'gemini'
+export type CcSwitchClientType = 'claude' | 'gemini' | 'codex-http' | 'codex-websocket'
 
 export interface CcSwitchImportConfig {
   app: string
@@ -120,7 +120,9 @@ export function buildCcSwitchImportDeeplink(input: CcSwitchImportDeeplinkInput):
     // ChatGPT token, and a missing stored key skips the model_catalog_url fetch,
     // leaving the model picker empty. CC Switch refills this value with apiKey.
     const model = escapeTomlBasicString(config.model ?? OPENAI_CODEX_MODEL)
-    const websocketConfig = input.platform === 'openai' ? 'supports_websockets = true\n' : ''
+    const transport = input.clientType === 'codex-http' || input.clientType === 'codex-websocket'
+      ? `supports_websockets = ${input.clientType === 'codex-websocket'}\n`
+      : ''
     const toml = `model_provider = "sub2api"
 model = "${model}"
 review_model = "${model}"
@@ -133,7 +135,7 @@ name = "${escapeTomlBasicString(input.providerName)}"
 base_url = "${escapeTomlBasicString(config.endpoint)}"
 model_catalog_url = "${escapeTomlBasicString(buildCodexModelCatalogUrl(config.endpoint))}"
 wire_api = "responses"
-${websocketConfig}${buildCodexApiKeyAuthConfig(input.apiKey)}
+${transport}${buildCodexApiKeyAuthConfig(input.apiKey)}
 `
     entries.push(['config', encodeUtf8Base64(JSON.stringify({
       auth: { OPENAI_API_KEY: input.apiKey },

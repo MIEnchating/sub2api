@@ -39,3 +39,18 @@ func expectRepairDeliverySnapshot(t *testing.T, mock sqlmock.Sqlmock, c Config, 
 		mock.ExpectRollback()
 	}
 }
+
+func testReplyConfig() Config {
+	c := DefaultConfig()
+	c.Enabled = true
+	c.AllowedGroups = []string{"group", "other"}
+	return c
+}
+func expectRepairHelpDelivery(t *testing.T, s *Service, c Config, requests int) Config {
+	c.Enabled = true
+	c.AllowedGroups = []string{"group", "other"}
+	mock := helpTestDatabase(t, s)
+	expectHelpConfig(t, mock, helpConfig{Config: c, checkin: CheckinConfig{Enabled: c.CheckinReward > 0}})
+	expectRepairDeliverySnapshot(t, mock, c, requests)
+	return c
+}

@@ -44,7 +44,8 @@ func TestLotteryCountsHistoricalAndNewBalanceRedemptions(t *testing.T) {
 	require.Equal(t, float64(10), state.RechargeTotal)
 	require.Equal(t, int64(1), state.Earned)
 	require.Equal(t, int64(1), state.Remaining)
-	reply, err := s.lotteryInfo(ctx, c, Job{MemberID: "member"}, false)
+	report, err := s.lotteryInfo(ctx, c, Job{MemberID: "member"}, false)
+	reply := report.text()
 	require.NoError(t, err)
 	require.Contains(t, reply, "剩余抽奖：1 次")
 

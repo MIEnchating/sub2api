@@ -69,7 +69,8 @@ func TestTodayRankingsAllAccountsPrivateTopTen(t *testing.T) {
 	require.Len(t, entries, 20)
 	require.Equal(t, rankingEntry{Kind: "amount", Rank: 1, UserID: users[0], Email: "private-0@example.com"}, entries[0])
 	require.Equal(t, rankingEntry{Kind: "tokens", Rank: 1, UserID: users[11], Email: "private-11@example.com"}, entries[10])
-	text, err := s.todayRankings(ctx, bot, now)
+	report, err := s.todayRankings(ctx, bot, now)
+	text := report.text()
 	require.NoError(t, err)
 	require.Contains(t, text, "**Token 消耗榜**")
 	require.Contains(t, text, "**消费金额榜**")
@@ -89,14 +90,14 @@ func TestTodayRankingsAllAccountsPrivateTopTen(t *testing.T) {
 	require.Contains(t, text, `1. pri\*\*\*\*-0@example.com`)
 	empty, err := s.todayRankings(ctx, bot, start)
 	require.NoError(t, err)
-	require.Equal(t, 2, strings.Count(empty, "暂无上榜账号"))
+	require.Equal(t, 2, strings.Count(empty.text(), "暂无上榜账号"))
 	cfg := defaultRankingConfig()
 	cfg.Enabled = false
 	_, err = s.saveRankingConfigAt(ctx, cfg, now)
 	require.NoError(t, err)
-	text, err = s.todayRankings(ctx, bot, now)
+	report, err = s.todayRankings(ctx, bot, now)
 	require.NoError(t, err)
-	require.Equal(t, "今日排行榜暂未开启。", text)
+	require.Equal(t, "今日排行榜暂未开启。", report.text())
 }
 
 func TestRankingSettlementCreatesUnboundEntitlementsAndDeduplicates(t *testing.T) {
@@ -165,7 +166,7 @@ func TestRankingSettlementCreatesUnboundEntitlementsAndDeduplicates(t *testing.T
 	require.Equal(t, 2, chances)
 	summary, err := s.myRewards(ctx, bot, Job{MemberID: "newly-bound"})
 	require.NoError(t, err)
-	require.Contains(t, summary, "排行：USD 1.25")
+	require.Contains(t, summary.Sources, rewardAmount{"排行", 1.25})
 	codes, err := s.ListRewardCodes(ctx, "", "pending", 1)
 	require.NoError(t, err)
 	require.Len(t, codes.Items, 2)
@@ -298,7 +299,8 @@ func TestRankingCommandSendsBothBoardsWithoutBindingOrModelCalls(t *testing.T) {
 	require.NoError(t, err)
 	disabled, err := s.todayRankings(ctx, bot, time.Now())
 	require.NoError(t, err)
-	require.Equal(t, "今日排行榜暂未开启。", disabled)
+	require.Equal(t, "今日排行榜暂未开启。", disabled.Notice)
+	require.Empty(t, disabled.Boards)
 	_, err = s.SaveRankingConfig(ctx, defaultRankingConfig())
 	require.NoError(t, err)
 	for i, email := range []string{"123456789@qq.com", "second_person@example.com"} {

@@ -934,7 +934,7 @@ describe('UseKeyModal', () => {
     await flushPromises()
 
     expect(fetchMock).toHaveBeenCalledWith(
-      'https://example.com/v1/models?client_version=0.158.0',
+      'https://example.com/v1/models?format=codex',
       expect.objectContaining({
         headers: expect.objectContaining({ Authorization: 'Bearer sk-composite-test' })
       })
@@ -1104,7 +1104,7 @@ describe('UseKeyModal', () => {
     const configToml = wrapper.findAll('pre code')
       .map((code) => code.text())
       .find((content) => content.includes('model_provider = "OpenAI"'))
-    expect(fetch).toHaveBeenCalledWith('https://example.com/v1/models?client_version=0.166.0', expect.any(Object))
+    expect(fetch).toHaveBeenCalledWith('https://example.com/v1/models?format=codex', expect.any(Object))
     expect(configToml).toContain('model = "glm-5.3"')
     expect(configToml).not.toContain('model_reasoning_effort')
   })

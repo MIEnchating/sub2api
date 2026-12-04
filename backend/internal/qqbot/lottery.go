@@ -121,15 +121,13 @@ func lotteryResult(cfg LotteryConfig, state LotteryState, draws []lotteryOutcome
 		couponCount += d.prize.CouponQuantity
 	}
 	if couponCount > 0 {
-		fmt.Fprintf(&b, "\n优惠券 %d 张 · 查看：我的优惠券", couponCount)
+		fmt.Fprintf(&b, "\n优惠券 %d 张 · 可在网站充值页使用", couponCount)
 	}
 	return b.String()
 }
 
-// Count USD principal from completed online balance orders and redeemed positive
-// balance codes, including history. Payment-generated codes only count as orders.
-// Bonus credits, subscriptions and administrative credits never create chances.
-// Refund-in-progress orders are suspended; partial refunds remove principal pro rata.
+// Only persisted activity grants fund new draws. Historical recharge-funded
+// draws retain their lifetime count without consuming those grants.
 func lotteryState(ctx context.Context, db queryRower, c LotteryConfig, uid int64, lockSources bool) (LotteryState, error) {
 	out := LotteryState{UserID: uid}
 	rechargeEnabled := c.rechargeRuleEnabled()
@@ -167,16 +165,6 @@ func lotteryState(ctx context.Context, db queryRower, c LotteryConfig, uid int64
 	return out, nil
 }
 
-func (c LotteryConfig) rechargeRuleEnabled() bool {
-	return c.RechargeStep > 0 && c.ChancesPerStep > 0
-}
-
-func (s LotteryState) nextRechargeHint() string {
-	if s.NextRecharge <= 0 {
-		return ""
-	}
-	return fmt.Sprintf("\n再充值 USD %.2f 获赠", s.NextRecharge)
-}
 func (s *Service) LotteryState(ctx context.Context, uid int64) (LotteryState, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
@@ -228,55 +216,58 @@ func (s *Service) ListLotteryDraws(ctx context.Context, search string, page, pag
 	}
 	return out, tx.Commit()
 }
-func (s *Service) lotteryInfo(ctx context.Context, c Config, j Job, showRules bool) (string, error) {
+func (s *Service) lotteryInfo(ctx context.Context, c Config, j Job, showRules bool) (activityReport, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
-		return "", err
+		return activityReport{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
 	cfg, err := loadLotteryConfig(ctx, tx)
 	if err != nil {
-		return "", err
+		return activityReport{}, err
 	}
 	if !cfg.Enabled {
-		return "抽奖活动未开启。", nil
+		return activityReport{Notice: "抽奖活动未开启。"}, nil
 	}
 	var uid int64
 	err = tx.QueryRowContext(ctx, `SELECT b.user_id FROM qq_bot_bindings b JOIN users u ON u.id=b.user_id WHERE b.app_id=$1 AND b.member_id=$2 AND u.status='active' AND u.deleted_at IS NULL`, c.AppID, j.MemberID).Scan(&uid)
 	if errors.Is(err, sql.ErrNoRows) {
-		return bindFirst, nil
+		return activityReport{Notice: bindFirst}, nil
 	}
 	if err != nil {
-		return "", err
+		return activityReport{}, err
 	}
 	if showRules {
-		var b strings.Builder
-		fmt.Fprintf(&b, "🎉 **%s**", replyPlainLabel(cfg.Title))
-		if cfg.rechargeRuleEnabled() {
-			fmt.Fprintf(&b, "\n累计有效充值每满 USD %.2f 送 %d 次", cfg.RechargeStep, cfg.ChancesPerStep)
-		}
-		_, _ = b.WriteString("\n每抽消耗 1 次\n\n**普通奖池**")
-		for _, p := range cfg.Prizes {
-			fmt.Fprintf(&b, "\n%s：%s（概率 %.2f%%）", replyPlainLabel(p.Name), p.description(), float64(p.ProbabilityBPS)/100)
-		}
-		if cfg.GuaranteeEnabled {
-			fmt.Fprintf(&b, "\n\n**保底奖池**\n每 %d 抽保底（含历史，普通中奖不重置）", cfg.GuaranteeEvery)
-			for _, p := range cfg.GuaranteePrizes {
-				fmt.Fprintf(&b, "\n%s：%s（概率 %.2f%%）", replyPlainLabel(p.Name), p.description(), float64(p.ProbabilityBPS)/100)
-			}
-		}
-		return b.String(), tx.Commit()
+		return lotteryRulesReport(cfg), tx.Commit()
 	}
 	state, err := lotteryState(ctx, tx, cfg, uid, false)
 	if err != nil {
-		return "", err
+		return activityReport{}, err
 	}
 	result := fmt.Sprintf("🎟 **抽奖次数**\n剩余抽奖：%d 次", state.Remaining) + state.nextRechargeHint()
 	if state.DrawsUntilGuarantee > 0 {
 		result += fmt.Sprintf("\n距保底 %d 次", state.DrawsUntilGuarantee)
 	}
-	return result, tx.Commit()
+	return activityReport{Notice: result}, tx.Commit()
 }
+func lotteryRulesReport(cfg LotteryConfig) activityReport {
+	report := activityReport{Command: "抽奖活动", Title: replyPlainLabel(cfg.Title), Subtitle: "每抽消耗 1 次"}
+	appendPool := func(name string, prizes []LotteryPrize) {
+		for _, p := range prizes {
+			report.Rows = append(report.Rows, activityRow{Section: name, Name: replyPlainLabel(p.Name), Detail: p.description(), Value: fmt.Sprintf("概率 %.2f%%", float64(p.ProbabilityBPS)/100), Percent: -1})
+		}
+	}
+	if cfg.rechargeRuleEnabled() {
+		report.Subtitle += fmt.Sprintf(" · 累计有效充值每满 USD %.2f 送 %d 次", cfg.RechargeStep, cfg.ChancesPerStep)
+	}
+	appendPool("普通奖池", cfg.Prizes)
+	if cfg.GuaranteeEnabled {
+		report.Subtitle += fmt.Sprintf(" · 每 %d 抽保底（含历史，普通中奖不重置）", cfg.GuaranteeEvery)
+		appendPool("保底奖池", cfg.GuaranteePrizes)
+	}
+	return report
+}
+
 func (s *Service) drawLottery(ctx context.Context, c Config, j Job) (string, error) {
 	return s.drawLotteryCount(ctx, c, j, 1)
 }
@@ -468,4 +459,15 @@ func (s *Service) drawLotteryCount(ctx context.Context, c Config, j Job, count i
 	}
 	s.invalidate(ctx, uid)
 	return result, nil
+}
+
+func (c LotteryConfig) rechargeRuleEnabled() bool {
+	return c.RechargeStep > 0 && c.ChancesPerStep > 0
+}
+
+func (s LotteryState) nextRechargeHint() string {
+	if s.NextRecharge <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("\n再充值 USD %.2f 获赠", s.NextRecharge)
 }

@@ -34,8 +34,8 @@ type Config struct {
 	Sandbox                  bool                     `json:"sandbox"`
 	AllowedGroups            []string                 `json:"allowed_groups"`
 	PriceNotifications       PriceNotificationConfig  `json:"price_notifications"`
-	CustomCommands           []CustomCommand          `json:"custom_commands"`
 	GroupAdmins              []GroupAdmin             `json:"group_admins"`
+	CustomCommands           []CustomCommand          `json:"custom_commands"`
 	BaseURL                  string                   `json:"base_url"`
 	APIKey                   string                   `json:"api_key"`
 	APIKeySet                bool                     `json:"api_key_set"`
@@ -111,10 +111,11 @@ type Event struct {
 		MessageID string `json:"message_id"`
 	} `json:"message_reference"`
 	Author struct {
-		MemberRole string `json:"member_role"`
-		MemberID   string `json:"member_openid"`
-		Username   string `json:"username"`
-		Bot        bool   `json:"bot"`
+		MemberRole     string `json:"member_role"`
+		MemberID       string `json:"member_openid"`
+		Username       string `json:"username"`
+		MemberNickname string `json:"member_nickname,omitempty"`
+		Bot            bool   `json:"bot"`
 	} `json:"author"`
 	ApplySource   string `json:"apply_source"`
 	InvitedBy     string `json:"invited_by"`
@@ -182,6 +183,7 @@ func (m Message) MarshalJSON() ([]byte, error) {
 }
 
 type Job struct {
+	MemberName      string          `json:"member_name,omitempty"`
 	AutonomousData  json.RawMessage `json:"autonomous_data,omitempty"`
 	SiteQuery       json.RawMessage `json:"site_query,omitempty"`
 	ChatExecution   json.RawMessage `json:"chat_execution,omitempty"`
@@ -218,6 +220,7 @@ type Binding struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 type BindRequest struct {
+	GroupName string    `json:"group_name,omitempty"`
 	Code      string    `json:"code,omitempty"`
 	MemberID  string    `json:"member_id"`
 	GroupID   string    `json:"group_id"`

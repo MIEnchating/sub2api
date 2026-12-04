@@ -276,7 +276,7 @@ import { saveAs } from 'file-saver'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { useClipboard } from '@/composables/useClipboard'
-import { buildCodexModelCatalogUrl, fetchCodexModelsManifest, OPENAI_CODEX_CATALOG_CLIENT_VERSION } from '@/api/codex'
+import { buildCodexModelCatalogUrl, fetchCodexModelsManifest } from '@/api/codex'
 import type { GroupPlatform } from '@/types'
 import { buildCodexApiKeyAuthConfig } from '@/utils/codexAuthConfig'
 import {
@@ -685,8 +685,7 @@ async function loadCodexModelManifest() {
     const result = await fetchCodexModelsManifest(
       props.baseUrl,
       props.apiKey,
-      controller.signal,
-      props.platform === 'openai' ? OPENAI_CODEX_CATALOG_CLIENT_VERSION : undefined
+      controller.signal
     )
     if (requestID !== codexModelManifestRequestID) return
     codexModelManifestContent.value = result.content

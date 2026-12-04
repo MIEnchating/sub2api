@@ -262,6 +262,8 @@ func TestOpenAIModelCapacityDiagnosis_WholeConfiguredGroup(t *testing.T) {
 		makeAccount(331, "gpt-image-2", nil), makeAccount(390, "gpt-6-astra", nil), makeAccount(503, "gpt-image-2-c", nil),
 	}, accountsByID: map[int64]*Account{}}
 	svc := &OpenAIGatewayService{accountRepo: repo, cfg: testConfig()}
+	// This test inspects refreshed authoritative counts; cache reuse/TTL is covered separately.
+	svc.modelAvailabilityDiagCache.ttl = time.Nanosecond
 	groupID := int64(24)
 	diag := svc.DiagnoseModelAvailabilityForPlatform(context.Background(), &groupID, "gpt-6.1-sol", PlatformOpenAI)
 	require.True(t, diag.Complete)
@@ -272,6 +274,7 @@ func TestOpenAIModelCapacityDiagnosis_WholeConfiguredGroup(t *testing.T) {
 	require.Equal(t, early, *diag.EarliestRateLimitResetAt)
 	expired := now.Add(-time.Minute)
 	repo.accounts[1].RateLimitResetAt = &expired
+	time.Sleep(time.Millisecond)
 	diag = svc.DiagnoseModelAvailabilityForPlatform(context.Background(), &groupID, "gpt-6.1-sol", PlatformOpenAI)
 	require.Equal(t, 2, diag.ModelSupportedAccounts)
 	require.Equal(t, 1, diag.ModelRateLimitedAccounts)

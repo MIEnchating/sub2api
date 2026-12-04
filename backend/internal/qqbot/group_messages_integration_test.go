@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -23,8 +24,8 @@ func TestQQBotFullGroupCommandsAndMentionedChat(t *testing.T) {
 	require.NoError(t, err)
 	uid := user(t, db)
 	bind(t, db, uid, "member")
-	var chats, replies, lookups atomic.Int32
-	var lastReply atomic.Value
+	var chats, replies, privateReplies, lookups atomic.Int32
+	var lastReply, lastPrivateReply atomic.Value
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/token":
@@ -35,6 +36,11 @@ func TestQQBotFullGroupCommandsAndMentionedChat(t *testing.T) {
 		case "/v1/chat/completions":
 			chats.Add(1)
 			_, _ = w.Write(textToolTestJSON(t, "chat_completions", "answer"))
+		case "/v2/users/member/messages":
+			body := readQQTestReply(t, r)
+			lastPrivateReply.Store(body.text())
+			privateReplies.Add(1)
+			_, _ = w.Write([]byte(`{"id":"private-sent"}`))
 		case "/v2/groups/group/messages":
 			body := readQQTestReply(t, r)
 			if body.MsgType == 0 || body.MsgType == 2 {
@@ -97,6 +103,11 @@ func TestQQBotFullGroupCommandsAndMentionedChat(t *testing.T) {
 		var status string
 		require.NoError(t, db.QueryRow(`SELECT status FROM qq_bot_jobs WHERE message_id=$1`, "command-"+content).Scan(&status), "command %s must be enqueued", content)
 		require.Equal(t, "completed", status)
+		if strings.Contains(content, "余额") {
+			require.Contains(t, lastPrivateReply.Load(), "余额：USD 0.10")
+			require.Contains(t, lastReply.Load(), "已私发")
+			require.NotContains(t, lastReply.Load(), "余额：USD")
+		}
 		if content == "/我的邀请" {
 			require.Equal(t, "<qqbot-at-user id=\"member\" />\n👥 **我的邀请**\n待进群：0 人\n待绑定：0 人\n已奖励：0 人\n已退群：0 人", lastReply.Load())
 		}

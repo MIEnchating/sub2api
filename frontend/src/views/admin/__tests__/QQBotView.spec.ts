@@ -8,9 +8,9 @@ import QQBotAnnouncement from '@/components/admin/qqbot/QQBotAnnouncement.vue'
 import QQBotSiteAISettings from '@/components/admin/qqbot/QQBotSiteAISettings.vue'
 import zh from '@/i18n/locales/zh'
 import en from '@/i18n/locales/en'
-import { configSections, pickSection, cloneConfig } from '@/components/admin/qqbot/configSections'
+import { configSections, pickSection, cloneConfig, type ConfigSection } from '@/components/admin/qqbot/configSections'
 import { defaultAutonomousConfig, defaultModerationConfig, type QQSetupRequest, type QQBotConfig, type QQMemberOption } from '@/api/qqbot'
-const api = vi.hoisted(() => ({ config: vi.fn(), setupOptions: vi.fn(), saveSetup: vi.fn(), saveSection: vi.fn(), runtime: vi.fn(), groupInfo: vi.fn(), bindings: vi.fn(), members: vi.fn(), deleteDiscoveredGroup: vi.fn(), probe: vi.fn(), configHistory: vi.fn(), commands: vi.fn(), chatPreview: vi.fn(), sendAnnouncement: vi.fn() }))
+const api = vi.hoisted(() => ({ config: vi.fn(), setupOptions: vi.fn(), saveSetup: vi.fn(), saveSection: vi.fn(), runtime: vi.fn(), groupInfo: vi.fn(), bindings: vi.fn(), members: vi.fn(), deleteDiscoveredGroup: vi.fn(), probe: vi.fn(), configHistory: vi.fn(), commands: vi.fn(), chatPreview: vi.fn(), sendAnnouncement: vi.fn(), recommendationConfig: vi.fn() }))
 vi.mock('@/components/admin/qqbot/QQCommunityNav.vue', () => ({ default: { template: '<nav />' } }))
 vi.mock('@/api/qqbot', async original => ({ ...await original<typeof import('@/api/qqbot')>(), qqbotAPI: api }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
@@ -25,7 +25,7 @@ const memberOptions: QQMemberOption[] = [
 function memberKey(group: string, member: string) { return JSON.stringify([group, member]) }
 async function mountView(locale: 'zh' | 'en' = 'zh', path = '/admin/qqbot/config') {
  const router = createRouter({ history: createMemoryHistory(), routes: [
-  { path: '/admin/qqbot/config', component: QQBotView }, { path: '/admin/qqbot/groups', component: QQBotView }, { path: '/other', component: { template: '<p>Other</p>' } }, { path: '/admin/qqbot/setup', component: { template: '<p>Setup</p>' } }
+  { path: '/admin/qqbot/config', component: QQBotView }, { path: '/admin/qqbot/groups', component: QQBotView }, { path: '/admin/qqbot/overview', component: { template: '<p>Overview</p>' } }, { path: '/other', component: { template: '<p>Other</p>' } }, { path: '/admin/qqbot/setup', component: { template: '<p>Setup</p>' } }
  ] })
  await router.push(path)
  const wrapper = mount({ template: '<RouterView />' }, { attachTo: document.body, global: { plugins: [createI18n({ legacy: false, locale, messages: { zh, en } }), router], stubs: { teleport: true } } })
@@ -47,6 +47,7 @@ describe('QQ module settings', () => {
    return { app_id: 'app', items, total: items.length, page: 1, page_size: 20 }
   })
   api.commands.mockResolvedValue([]); api.configHistory.mockResolvedValue([])
+  api.recommendationConfig.mockResolvedValue({ enabled: false, intro: '', items: [] })
   api.saveSection.mockImplementation(async (section: keyof typeof configSections, _version: string, draft: QQBotConfig) => { Object.assign(server, pickSection(draft, section)); server.section_versions![section] += '-next'; return cloneConfig(server) })
   api.saveSetup.mockImplementation(async (req: QQSetupRequest) => {
    for (const section of req.sections as (keyof typeof configSections)[]) {
@@ -496,6 +497,49 @@ describe('QQ module settings', () => {
     await wrapper.get('form').trigger('submit'); await flushPromises()
     expect(api.saveSection.mock.calls.at(-1)![2].group_admins).toEqual([saved.group_admins[1]])
   })
+  it.each(['/admin/qqbot/config', '/admin/qqbot/groups'])('scopes authorization history on %s', async path => {
+    api.configHistory.mockResolvedValue([{ at: '2026-12-04T01:00:00Z', section: 'group-admins', before: {} }])
+    const wrapper = await mountView('zh', path)
+    const details = wrapper.findAll('details').find(item => item.find('summary').text() === zh.qqbot.workspace.history)!
+    ;(details.element as HTMLDetailsElement).open = true
+    await details.trigger('toggle'); await flushPromises()
+    expect(api.configHistory).toHaveBeenCalled()
+    expect(details.findAll('article')).toHaveLength(path.endsWith('/groups') ? 1 : 0)
+  })
 
 
+})
+
+describe('QQ group configuration summaries', () => {
+ beforeEach(() => {
+  vi.resetAllMocks()
+  server = { enabled: true, app_id: 'app', allowed_groups: ['group'], custom_commands: [], group_policies: [], daily_chat_limit: 0, total_daily_chat_limit: 500, autonomous: { ...defaultAutonomousConfig(), enabled: true, inherit_groups: true }, moderation: { ...defaultModerationConfig(), enabled: true, groups: ['another-group'] }, section_versions: {} } as QQBotConfig
+  api.config.mockImplementation(async () => cloneConfig(server))
+  api.runtime.mockResolvedValue({ groups: [], jobs: [], bindings: 0, encryption_ready: true })
+  api.groupInfo.mockResolvedValue({ app_id: 'app', group_id: 'group', name: 'Test group', status: 'available' })
+  api.commands.mockResolvedValue([])
+  api.configHistory.mockResolvedValue([])
+  api.setupOptions.mockResolvedValue({ groups: [] })
+  api.saveSection.mockImplementation(async (section: ConfigSection, _version: string, body: QQBotConfig) => { Object.assign(server, pickSection(body, section)); return cloneConfig(server) })
+ })
+ afterEach(() => { wrappers.splice(0).forEach(w => w.unmount()); vi.restoreAllMocks() })
+ it('shows global restrictions and does not apply a member quota to autonomous replies', async () => {
+  const w = await mountView('zh', '/admin/qqbot/groups')
+  const statuses = w.get('[data-testid="group-effective-config"]').findAll('div')
+  expect(statuses[0]!.text()).toContain('调用额度为零')
+  expect(statuses[1]!.text()).toContain('按配置允许')
+  expect(statuses[2]!.text()).toContain('本群未加入功能范围')
+  expect(w.get('[data-testid="effective-chat_daily_limit"]').text()).toContain('继承全站 500')
+ })
+ it('saves zero and inheritance as distinct group settings', async () => {
+  const w = await mountView('zh', '/admin/qqbot/groups')
+  const card = w.get('#qqbot-settings-panel-groups article')
+  await card.findAll('select')[0]!.setValue('off')
+  expect(w.get('[data-testid="group-effective-config"]').text()).toContain('调用额度为零')
+  await w.get('form').trigger('submit'); await flushPromises()
+  expect(server.group_policies?.[0]?.chat_daily_limit).toBe(0)
+  await card.findAll('select')[0]!.setValue('inherit')
+  await w.get('form').trigger('submit'); await flushPromises()
+  expect(server.group_policies?.[0]?.chat_daily_limit).toBeNull()
+ })
 })

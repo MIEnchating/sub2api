@@ -36,6 +36,14 @@ func lotteryFixture(t *testing.T, amount float64) (*Service, *sql.DB, Config, in
 	return s, db, c, uid, lottery
 }
 
+// New command tests specify grants directly; recharge/refund tests keep using
+// lotteryFixture's historical amount-based setup.
+func grantFixtureLotteryChances(t *testing.T, db *sql.DB, uid int64, chances int) {
+	t.Helper()
+	_, err := db.Exec(`INSERT INTO qq_bot_lottery_chance_grants(source_key,user_id,chances) VALUES('fixture:grant',$1,$2)`, uid, chances)
+	require.NoError(t, err)
+}
+
 func saveLotteryRechargeTask(t *testing.T, s *Service, target float64, chances int) {
 	t.Helper()
 	ctx := WithCheckinSection(context.Background(), "periodic_tasks")

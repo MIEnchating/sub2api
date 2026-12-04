@@ -261,27 +261,19 @@ func (s *PaymentService) fulfillConfirmedPayment(ctx context.Context, o *dbent.P
 // One policy for canonical and coupon confirmations. Coupon callers evaluate
 // this predicate while holding the order row lock in their financial transaction.
 func paymentRecoveryEligibility(ctx context.Context, o *dbent.PaymentOrder, pk string, now time.Time) predicate.PaymentOrder {
-	grace := now.Add(-paymentGraceMinutes * time.Minute)
-	if pk == payment.TypeBinancePay {
-		// Binance receipts are independently checked against the order deadline.
-		grace = time.Time{}
-	}
+	expired := paymentorder.StatusEQ(OrderStatusExpired)
 	if pk == payment.TypeBEpusdt && psSnapshotStringValue(o.ProviderSnapshot["collection_mode"]) == "embedded" {
-		// Match the collection engine's three-hour historical scan window.
-		// Chain confirmations and callback retries can exceed the fiat grace.
-		grace = now.Add(-bepusdtOrderRecoveryWindow)
-	}
-	expired := paymentorder.And(paymentorder.StatusEQ(OrderStatusExpired), paymentorder.UpdatedAtGTE(grace))
-	if payment.GetBasePaymentType(pk) == payment.TypeEasyPay {
-		expired = paymentorder.And(paymentorder.StatusEQ(OrderStatusExpired), paymentorder.ExpiresAtGTE(now.Add(-easyPayOrderRecoveryWindow)))
+		// Chain deposits retain the engine's attribution and recovery window.
+		expired = paymentorder.And(expired, paymentorder.UpdatedAtGTE(now.Add(-bepusdtOrderRecoveryWindow)))
 	}
 	eligible := paymentorder.Or(paymentorder.StatusEQ(OrderStatusPending), paymentorder.StatusEQ(OrderStatusCancelled), expired)
 	if payment.GetBasePaymentType(pk) == payment.TypeEasyPay {
-		eligible = paymentorder.And(eligible, paymentorder.ExpiresAtGTE(now.Add(-easyPayOrderRecoveryWindow)))
 		if background, _ := ctx.Value(easyPayBackgroundRecoveryKey{}).(bool); background {
-			// Recheck at the atomic update boundary: a manual cancellation or
-			// refund racing a scan must not be reversed by the worker.
-			eligible = paymentorder.And(eligible, paymentorder.StatusIn(OrderStatusPending, OrderStatusExpired))
+			// The scanner must not revive a manual cancellation or revisit an
+			// unbounded history. A verified callback may recover a late payment.
+			eligible = paymentorder.And(eligible,
+				paymentorder.ExpiresAtGTE(now.Add(-easyPayOrderRecoveryWindow)),
+				paymentorder.StatusIn(OrderStatusPending, OrderStatusExpired))
 		}
 	}
 	return eligible

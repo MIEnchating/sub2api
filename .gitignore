@@ -170,6 +170,7 @@ docs/*
 !docs/OPENAI_IMAGES_CODEX.md
 !docs/UPSTREAM_EXCLUSIONS.md
 !docs/upstream-v0.2.21-merge-20261111.md
+!docs/ops-alert-error-report.md
 !docs/claude-text-tool-guard.md
 !docs/account-platform-edit.md
 !docs/openai-totp-factor-recovery.md

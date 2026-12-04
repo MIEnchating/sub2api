@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -70,7 +71,11 @@ func TestFullGroupCommandsWithoutMention(t *testing.T) {
 	for i, content := range commands {
 		require.True(t, shouldQueueGroupMessage(groupMessageCreate, Event{Content: content}))
 		j := Job{TransientReply: true, EventType: groupMessageCreate, GroupID: "group", MessageID: strconv.Itoa(i), CreatedAt: time.Now()}
-		c = expectRepairDelivery(t, s, c, 1)
+		if strings.Contains(content, "帮助") {
+			c = expectRepairHelpDelivery(t, s, c, 1)
+		} else {
+			c = expectRepairDelivery(t, s, c, 1)
+		}
 		require.NoError(t, s.message(context.Background(), c, &j, Event{GroupID: "group", Content: content}))
 	}
 	require.EqualValues(t, len(commands), replies.Load())
@@ -115,7 +120,7 @@ func TestMentionWithoutContentRepliesWithHelp(t *testing.T) {
 	s.qqURL, s.tokenURL = server.URL, server.URL+"/token"
 	c := DefaultConfig()
 	j := Job{TransientReply: true, EventType: groupAtMessageCreate, GroupID: "group", MessageID: "help", CreatedAt: time.Now()}
-	c = expectRepairDelivery(t, s, c, 1)
+	c = expectRepairHelpDelivery(t, s, c, 1)
 	require.NoError(t, s.message(context.Background(), c, &j, Event{Content: "/帮助"}))
 	require.Len(t, replies, 1)
 	help := append([]string(nil), replies...)
@@ -125,7 +130,7 @@ func TestMentionWithoutContentRepliesWithHelp(t *testing.T) {
 				e := Event{GroupID: "group", Content: content, Mentions: []Mention{{ID: "this-bot"}}}
 				j := Job{TransientReply: true, EventType: eventType, GroupID: "group", MessageID: "empty-mention", CreatedAt: time.Now()}
 				before := len(replies)
-				c = expectRepairDelivery(t, s, c, 1)
+				c = expectRepairHelpDelivery(t, s, c, 1)
 				require.NoError(t, s.message(context.Background(), c, &j, e))
 				require.Len(t, replies, before+len(help))
 				require.Equal(t, help, replies[before:])

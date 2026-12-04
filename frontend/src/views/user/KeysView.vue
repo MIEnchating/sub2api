@@ -1562,46 +1562,29 @@
 
     <!-- CCS Client Selection Dialog for Antigravity -->
     <BaseDialog
-      :show="showCcsClientSelect"
-      :title="t('keys.ccsClientSelect.title')"
+      :show="pendingCcsRow !== null"
+      :title="t(selectingCodexTransport ? 'keys.ccsClientSelect.transportTitle' : 'keys.ccsClientSelect.title')"
       width="narrow"
       @close="closeCcsClientSelect"
     >
       <div class="space-y-4">
-        <p class="text-sm text-gray-600 dark:text-gray-400">
-          {{ t("keys.ccsClientSelect.description") }}
+        <p v-if="!selectingCodexTransport" class="text-sm text-gray-600 dark:text-gray-400">
+          {{ t('keys.ccsClientSelect.description') }}
         </p>
         <div class="grid grid-cols-2 gap-3">
           <button
-            @click="handleCcsClientSelect('claude')"
+            v-for="option in ccsClientOptions"
+            :key="option.clientType"
+            type="button"
+            @click="handleCcsClientSelect(option.clientType)"
             class="flex flex-col items-center gap-2 p-4 rounded-xl border-2 border-gray-200 dark:border-dark-600 hover:border-primary-500 dark:hover:border-primary-500 hover:bg-primary-50 dark:hover:bg-primary-900/20 transition-all"
           >
-            <Icon
-              name="terminal"
-              size="xl"
-              class="text-gray-600 dark:text-gray-400"
-            />
+            <Icon :name="option.icon" size="xl" class="text-gray-600 dark:text-gray-400" />
             <span class="font-medium text-gray-900 dark:text-white">{{
-              t("keys.ccsClientSelect.claudeCode")
+              t(`keys.ccsClientSelect.${option.label}`)
             }}</span>
             <span class="text-xs text-gray-500 dark:text-gray-400">{{
-              t("keys.ccsClientSelect.claudeCodeDesc")
-            }}</span>
-          </button>
-          <button
-            @click="handleCcsClientSelect('gemini')"
-            class="flex flex-col items-center gap-2 p-4 rounded-xl border-2 border-gray-200 dark:border-dark-600 hover:border-primary-500 dark:hover:border-primary-500 hover:bg-primary-50 dark:hover:bg-primary-900/20 transition-all"
-          >
-            <Icon
-              name="sparkles"
-              size="xl"
-              class="text-gray-600 dark:text-gray-400"
-            />
-            <span class="font-medium text-gray-900 dark:text-white">{{
-              t("keys.ccsClientSelect.geminiCli")
-            }}</span>
-            <span class="text-xs text-gray-500 dark:text-gray-400">{{
-              t("keys.ccsClientSelect.geminiCliDesc")
+              t(`keys.ccsClientSelect.${option.label}Desc`)
             }}</span>
           </button>
         </div>
@@ -2181,6 +2164,17 @@ const dropdownPosition = ref<{
 } | null>(null);
 const groupButtonRefs = ref<Map<string, HTMLElement>>(new Map());
 let abortController: AbortController | null = null;
+
+const selectingCodexTransport = computed(() => pendingCcsRow.value?.group?.platform === 'openai')
+const ccsClientOptions = computed(() => selectingCodexTransport.value
+  ? [
+      { clientType: 'codex-http', icon: 'terminal', label: 'codexHttp' },
+      { clientType: 'codex-websocket', icon: 'terminal', label: 'codexWebSocket' }
+    ] as const
+  : [
+      { clientType: 'claude', icon: 'terminal', label: 'claudeCode' },
+      { clientType: 'gemini', icon: 'sparkles', label: 'geminiCli' }
+    ] as const)
 
 // Get the currently selected key for group change
 const selectedKeyForGroup = computed(() => {
@@ -3157,7 +3151,7 @@ const importToCcswitch = (row: ApiKey) => {
   const platform = row.group?.platform || "anthropic";
 
   // For antigravity platform, show client selection dialog
-  if (platform === "antigravity") {
+  if (platform === "antigravity" || platform === "openai") {
     pendingCcsRow.value = row;
     showCcsClientSelect.value = true;
     return;

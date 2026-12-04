@@ -39,7 +39,7 @@
           <component
             :is="activeTab.component"
             :key="activeTab.key"
-            v-bind="activeTab.key === 'growth' ? { section: growthSection } : activeTab.key === 'templates' ? { beforeApply } : {}"
+            v-bind="activeTab.key === 'growth' ? { section: growthSection } : ['templates', 'overview'].includes(activeTab.key) ? { beforeApply } : {}"
             @applied="activityRevision++"
           />
         </KeepAlive>
@@ -57,6 +57,7 @@ import { useRoute, useRouter } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import QQBotActivityTemplates from '@/components/admin/qqbot/QQBotActivityTemplates.vue'
 import { hasQQDrafts } from '@/components/admin/qqbot/useQQDraft'
+import QQBotOperationsOverview from '@/components/admin/qqbot/QQBotOperationsOverview.vue'
 import QQBotCheckinSettings from '@/components/admin/qqbot/QQBotCheckinSettings.vue'
 import QQBotGrowthWorkspace from '@/components/admin/qqbot/QQBotGrowthWorkspace.vue'
 import QQBotLotterySettings from '@/components/admin/qqbot/QQBotLotterySettings.vue'
@@ -90,6 +91,7 @@ const tabs = [
   { key: 'lottery', label: 'qqbot.lotteryTitle', component: QQBotLotterySettings },
   { key: 'preview', label: 'qqbot.workspace.preview', component: QQActivityPreview },
   { key: 'templates', label: 'qqbot.simple.templates', component: QQBotActivityTemplates },
+  { key: 'overview', label: 'qqbot.ops.overview', component: QQBotOperationsOverview },
   { key: 'rewards', label: 'qqbot.redemption.title', component: QQBotRewardCodes }
 ] as const
 type ActivityTab = (typeof tabs)[number]['key']

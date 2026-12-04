@@ -38,14 +38,15 @@ func TestAnthropicPassthroughBilling403SkipsSameAccountRetry(t *testing.T) {
 		rateLimitService: &RateLimitService{accountRepo: repo},
 	}
 	account := newAnthropicAPIKeyAccountForTest()
+	account.Extra = nil // compatibility account, without payload passthrough opt-in
 	account.Credentials["custom_error_codes_enabled"] = true
 	account.Credentials["custom_error_codes"] = []any{float64(http.StatusInternalServerError)}
 	require.True(t, svc.shouldRetryUpstreamError(account, http.StatusForbidden))
 
 	requestBody := []byte(`{"model":"claude-3-5-sonnet-latest","messages":[{"role":"user","content":"hello"}]}`)
-	_, err := svc.forwardAnthropicAPIKeyPassthrough(
-		context.Background(), c, account, requestBody, "claude-3-5-sonnet-latest", "claude-3-5-sonnet-latest", false, time.Now(),
-	)
+	_, err := svc.forwardAnthropicAPIKeyCompatibilityWithInput(context.Background(), c, account, anthropicPassthroughForwardInput{
+		Body: requestBody, RequestModel: "claude-3-5-sonnet-latest", OriginalModel: "claude-3-5-sonnet-latest", StartTime: time.Now(),
+	})
 
 	var failoverErr *UpstreamFailoverError
 	require.ErrorAs(t, err, &failoverErr)
@@ -110,8 +111,13 @@ func TestAnthropicPassthroughHTTP200BillingEnvelopeFailsOverBeforeWriting(t *tes
 		Body:       io.NopCloser(strings.NewReader(billingBody)),
 	}}}
 	svc := &GatewayService{cfg: &config.Config{}, httpUpstream: upstream, rateLimitService: &RateLimitService{accountRepo: &openAIStream403AccountRepo{}}}
-	result, err := svc.forwardAnthropicAPIKeyPassthrough(context.Background(), c, newAnthropicAPIKeyAccountForTest(),
-		[]byte(`{"model":"claude-3-5-sonnet-latest","messages":[]}`), "claude-3-5-sonnet-latest", "claude-3-5-sonnet-latest", false, time.Now())
+	result, err := svc.forwardAnthropicAPIKeyCompatibilityWithInput(context.Background(), c, &Account{
+		ID: 201, Platform: PlatformAnthropic, Type: AccountTypeAPIKey,
+		Credentials: map[string]any{"api_key": "upstream-anthropic-key"},
+	}, anthropicPassthroughForwardInput{
+		Body:         []byte(`{"model":"claude-3-5-sonnet-latest","messages":[]}`),
+		RequestModel: "claude-3-5-sonnet-latest", OriginalModel: "claude-3-5-sonnet-latest", RequestStream: false, StartTime: time.Now(),
+	})
 	var failoverErr *UpstreamFailoverError
 	require.Nil(t, result)
 	require.ErrorAs(t, err, &failoverErr)
@@ -134,8 +140,13 @@ func TestAnthropicPassthroughSSEBillingBeforeOutputFailsOver(t *testing.T) {
 		Body:       io.NopCloser(strings.NewReader("event: error\ndata: " + billingBody + "\n\n")),
 	}}}
 	svc := &GatewayService{cfg: &config.Config{}, httpUpstream: upstream, rateLimitService: &RateLimitService{accountRepo: &openAIStream403AccountRepo{}}}
-	result, err := svc.forwardAnthropicAPIKeyPassthrough(context.Background(), c, newAnthropicAPIKeyAccountForTest(),
-		[]byte(`{"model":"claude-3-5-sonnet-latest","stream":true,"messages":[]}`), "claude-3-5-sonnet-latest", "claude-3-5-sonnet-latest", true, time.Now())
+	result, err := svc.forwardAnthropicAPIKeyCompatibilityWithInput(context.Background(), c, &Account{
+		ID: 201, Platform: PlatformAnthropic, Type: AccountTypeAPIKey,
+		Credentials: map[string]any{"api_key": "upstream-anthropic-key"},
+	}, anthropicPassthroughForwardInput{
+		Body:         []byte(`{"model":"claude-3-5-sonnet-latest","stream":true,"messages":[]}`),
+		RequestModel: "claude-3-5-sonnet-latest", OriginalModel: "claude-3-5-sonnet-latest", RequestStream: true, StartTime: time.Now(),
+	})
 	var failoverErr *UpstreamFailoverError
 	require.Nil(t, result)
 	require.ErrorAs(t, err, &failoverErr)
@@ -160,8 +171,13 @@ func TestAnthropicPassthroughSSEBillingAfterOutputHidesProviderBalance(t *testin
 		Body:       io.NopCloser(strings.NewReader(stream)),
 	}}}
 	svc := &GatewayService{cfg: &config.Config{}, httpUpstream: upstream, rateLimitService: &RateLimitService{accountRepo: &openAIStream403AccountRepo{}}}
-	result, err := svc.forwardAnthropicAPIKeyPassthrough(context.Background(), c, newAnthropicAPIKeyAccountForTest(),
-		[]byte(`{"model":"claude-3-5-sonnet-latest","stream":true,"messages":[]}`), "claude-3-5-sonnet-latest", "claude-3-5-sonnet-latest", true, time.Now())
+	result, err := svc.forwardAnthropicAPIKeyCompatibilityWithInput(context.Background(), c, &Account{
+		ID: 201, Platform: PlatformAnthropic, Type: AccountTypeAPIKey,
+		Credentials: map[string]any{"api_key": "upstream-anthropic-key"},
+	}, anthropicPassthroughForwardInput{
+		Body:         []byte(`{"model":"claude-3-5-sonnet-latest","stream":true,"messages":[]}`),
+		RequestModel: "claude-3-5-sonnet-latest", OriginalModel: "claude-3-5-sonnet-latest", RequestStream: true, StartTime: time.Now(),
+	})
 	var failoverErr *UpstreamFailoverError
 	require.Error(t, err)
 	require.NotErrorAs(t, err, &failoverErr)

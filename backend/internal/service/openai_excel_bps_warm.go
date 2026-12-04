@@ -34,7 +34,7 @@ func excelBPSWarmTargets(accounts []Account, bpsEnabled bool) (managed, static i
 	groups = make(map[int64][]int64)
 	for i := range accounts {
 		a := &accounts[i]
-		if !a.IsActive() || !a.Schedulable {
+		if !a.IsActive() {
 			continue
 		}
 		target := max(1, min(a.Concurrency, excelBPSWarmMaxTarget))
@@ -51,7 +51,7 @@ func excelBPSWarmTargets(accounts []Account, bpsEnabled bool) (managed, static i
 			static = min(excelBPSWarmMaxTarget, static+target)
 			continue
 		}
-		if bpsEnabled && a.IsExcelBPSMihomoEnabled() {
+		if bpsEnabled && a.Schedulable && a.IsExcelBPSMihomoEnabled() {
 			if a.ExcelBPSProxySource() == ExcelBPSProxySourceIPPool {
 				static = min(excelBPSWarmMaxTarget, static+target)
 			} else {
@@ -127,7 +127,7 @@ func (s *OpenAIGatewayService) syncBPSWarmPool(ctx context.Context) {
 	}
 	managed, static, groups := excelBPSWarmTargets(accounts, s.excelBPSGloballyEnabled(ctx))
 	mihomo.SetBPSStaticRequestGroups(groups)
-	if static > 0 {
+	if static > 0 || len(groups) > 0 {
 		proxyCtx, stop := context.WithTimeout(ctx, 5*time.Second)
 		s.refreshExcelBPSIPPool(proxyCtx)
 		stop()

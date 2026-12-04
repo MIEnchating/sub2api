@@ -115,6 +115,13 @@ func TestEasyPayRecoveryAfterUnconfirmedCallbackAndExpiry(t *testing.T) {
 	require.Zero(t, f.userRepo.getByIDUser.Balance, "unconfirmed notification must not credit")
 	count, err := f.svc.ExpireTimedOutOrders(ctx)
 	require.NoError(t, err)
+	require.Zero(t, count, "failed upstream query must keep the order pending")
+	pending, err := f.client.PaymentOrder.Get(ctx, f.order.ID)
+	require.NoError(t, err)
+	require.Equal(t, OrderStatusPending, pending.Status)
+	f.mode.Store(3) // successfully confirmed as unpaid
+	count, err = f.svc.ExpireTimedOutOrders(ctx)
+	require.NoError(t, err)
 	require.Equal(t, 1, count)
 	order, err := f.client.PaymentOrder.Get(ctx, f.order.ID)
 	require.NoError(t, err)
@@ -196,13 +203,9 @@ func TestEasyPayRecoveryFixedDeadlineAndExcludedStates(t *testing.T) {
 				require.NoError(t, f.svc.HandlePaymentNotification(ctx, f.notification(), payment.TypeEasyPay))
 				order, err := f.client.PaymentOrder.Get(ctx, f.order.ID)
 				require.NoError(t, err)
-				require.Equal(t, OrderStatusExpired, order.Status, "fresh updated_at must not reopen the recovery window")
-				require.Zero(t, f.userRepo.getByIDUser.Balance)
-				audits, err := f.svc.GetOrderAuditLogs(ctx, f.order.ID)
-				require.NoError(t, err)
-				require.Len(t, audits, 1)
-				require.Equal(t, "PAYMENT_AFTER_EXPIRY", audits[0].Action)
-				require.Contains(t, audits[0].Detail, "manual reconciliation required")
+				require.Equal(t, OrderStatusCompleted, order.Status, "verified callback recovers a late payment without extending the background scan")
+				require.Equal(t, 50.0, f.userRepo.getByIDUser.Balance)
+				require.Len(t, f.redeems.useCalls, 1)
 			}
 		})
 	}
@@ -225,14 +228,14 @@ func TestEasyPayRecoveryRejectsChangedMerchant(t *testing.T) {
 	require.Zero(t, f.userRepo.getByIDUser.Balance)
 }
 
-func TestEasyPayRecoveryKeepsOtherProviderGrace(t *testing.T) {
+func TestEasyPayRecoveryKeepsOtherProvidersOutOfScan(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		age     time.Duration
 		status  string
 		balance float64
 	}{
-		{"outside_grace", 10 * time.Minute, OrderStatusExpired, 0},
+		{"outside_grace", 10 * time.Minute, OrderStatusCompleted, 50},
 		{"within_grace", time.Minute, OrderStatusCompleted, 50},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -252,7 +255,7 @@ func TestEasyPayRecoveryKeepsOtherProviderGrace(t *testing.T) {
 			require.NoError(t, f.svc.toPaid(ctx, f.order, "official-alipay-trade", 50, payment.TypeAlipay))
 			order, err := f.client.PaymentOrder.Get(ctx, f.order.ID)
 			require.NoError(t, err)
-			require.Equal(t, tc.status, order.Status, "official Alipay retains its existing five-minute grace")
+			require.Equal(t, tc.status, order.Status, "verified Alipay callbacks credit late payments")
 			require.Equal(t, tc.balance, f.userRepo.getByIDUser.Balance)
 			if tc.balance == 0 {
 				require.Empty(t, f.redeems.useCalls)
