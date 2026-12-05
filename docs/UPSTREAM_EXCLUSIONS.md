@@ -11,6 +11,23 @@
 
 历史迁移与校验和保持兼容。两个 fork 的新增迁移若与现有迁移或主上游撞号，需审查 DDL 及依赖、保留已发布文件，并验证从空库和现有库升级。
 
+## 2026-12-05 候选全量验证集中修复（20261204T163001Z-718386，第 1/3 轮）
+
+逐项读取本轮失败清单及其两份独立日志：后端单元测试 `ZGP2Ds`、前端依赖安全审计 `DivC7n`，并核对审计原始 JSON `QonSgP`。本轮全部失败集中处理如下：
+
+- `TestOpenAIResponsesWebSocket_CurrentTurnReplayAfterContinuationIsNotRejected`：错误发生在跨连接续接首轮，收到 `previous_response_not_found`，尚未进入 429 换号。模拟上游只提供 `response.completed` 事件名，缺少响应自身的 `status: completed`，无法通过生产代码的完成状态检查并在客户端读取前发布响应所有权。补全模拟响应状态，保留首轮续接、429/长 Retry-After、两账号请求次数及重放不携带 previous_response_id 的全部断言；不放宽生产所有权、权限、调度或计费检查。
+- 前端 `vue-i18n`、`@intlify/core-base` 和 `@intlify/shared` 命中高危 `GHSA-9qc3-h48f-7h96`（修复版本至少 11.4.19）；同份审计还包含中危 `GHSA-786j-gfwp-vhm5`（至少 11.4.22）。统一升级 vue-i18n、直接依赖 message-compiler 和全部四个 intlify 包至 11.4.22，清单、锁文件及相互引用同步。完整性哈希来自本机缓存的官方 npm 注册表元数据；不增加审计豁免。按原审计的 semver 范围核对，这六条记录均不再包含 11.4.22。
+
+Release 工作流、打包归档、校验和、源码提交绑定及更新清单 19 项回归、发布恢复 6 项、功能排除规则 12 项、审计验证器 9 项均通过；发布镜像脚本语法通过。本轮未发现其他发布配置或元数据故障，无需修改版本号，版本仍为 `2026.10.23`，未发布新版本。
+
+使用已有三上游引用核对：79 个主上游原生批量/异步/意图专属文件逐字节一致；64 个 fork 生图排除路径及两个共享账号池排除路径仍不存在。354 份已发布 SQL、合并前目标的 606 份 SQL 和 38 个历史 checksum 字面值全部保留。本轮无新增排除路径或数据库修改；无未解决冲突。功能排除、真实冲突标记、临时索引的累计/增量空白检查通过，真实 Git 索引未修改。
+
+pnpm 9.15.9 的冻结离线锁文件校验通过，清单与锁文件没有被安装工具重写。沙箱无法解析 registry.npmjs.org，隔离完整离线安装因缓存缺失 `@airwallex/components-sdk@1.30.2` 返回 `ERR_PNPM_NO_OFFLINE_TARBALL`；现有 node_modules 仍为旧版，不能将其测试结果冒充升级后的前端运行验证。最新联网审计、升级后的国际化测试和完整构建交外层执行。证据位于 `/tmp/dec05-concentrated-repair1/`。
+
+Go 1.27.4 下全部 138 个 handler 生产文件及 69 个原测试/依赖文件编译通过；定向执行 `TestOpenAIResponsesWebSocket_CurrentTurnReplayAfterContinuationIsNotRejected` 在创建 `httptest.NewServer` 时因 `listen tcp6 [::1]:0: socket: operation not permitted` 中止，尚未运行续接/重放断言，不能计为原失败已复验通过。未删除测试、放宽断言或绕过沙箱。`migrations` 包的迁移/校验和相关定向测试通过。完整后端和升级后前端验证由外层脚本执行。
+
+本轮仅修改工作树并检查 diff，未 fetch、提交、推送、打标签、发布、重启服务或访问密钥。
+
 ## 2026-12-04 推送后 CI 集中修复（20261204T163001Z-718386，第 1/3 轮）
 
 逐项读取本轮失败清单指向的 `remote.log.JcwOd0` 中全部失败 job 日志。候选 `3c4692dec886b13edc31688bd2c5ec688aebcf68` 的 CI `47435748415` 只有 unit-test (0) 发生实际用例失败：
