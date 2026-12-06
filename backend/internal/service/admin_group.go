@@ -300,6 +300,8 @@ func defaultModelsListCandidateIDs(platform string) []string {
 		return DefaultOpenCodeGoModelIDs()
 	case PlatformTypeSafe:
 		return []string{typesafe.JevLatestModel}
+	case PlatformOllamaCloud:
+		return DefaultOllamaCloudModelIDs()
 	case PlatformComposite:
 		return compositeDefaultModelsListCandidateIDs()
 	default:
@@ -385,6 +387,8 @@ func sanitizeGroupOpenAIFast(group *Group) {
 			group.ForceOpenAIFast = false
 			group.ForceOpenAIServiceTier = ""
 			group.ForceOpenAIUltrafast = false
+			group.ForceOpenAIUltrafastOAuthOnly = false
+			group.ForceOpenAIFastOAuthOnly = false
 			group.FreeOpenAIFast = false
 			group.FreeOpenAIUltrafast = false
 		}
@@ -669,6 +673,8 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 		ForceOpenAIFast:                 forceOpenAIFast,
 		ForceOpenAIServiceTier:          forcedOpenAIServiceTier,
 		ForceOpenAIUltrafast:            forceOpenAIUltrafast,
+		ForceOpenAIUltrafastOAuthOnly:   input.ForceOpenAIUltrafastOAuthOnly,
+		ForceOpenAIFastOAuthOnly:        input.ForceOpenAIFastOAuthOnly,
 		FreeOpenAIFast:                  input.FreeOpenAIFast,
 		FreeOpenAIUltrafast:             input.FreeOpenAIUltrafast,
 		RequireOAuthOnly:                input.RequireOAuthOnly,
@@ -1104,6 +1110,12 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 	group.ForceOpenAIFast = forceOpenAIFast
 	group.ForceOpenAIUltrafast = forceOpenAIUltrafast
 
+	if input.ForceOpenAIUltrafastOAuthOnly != nil {
+		group.ForceOpenAIUltrafastOAuthOnly = *input.ForceOpenAIUltrafastOAuthOnly
+	}
+	if input.ForceOpenAIFastOAuthOnly != nil {
+		group.ForceOpenAIFastOAuthOnly = *input.ForceOpenAIFastOAuthOnly
+	}
 	if input.FreeOpenAIFast != nil {
 		group.FreeOpenAIFast = *input.FreeOpenAIFast
 	}

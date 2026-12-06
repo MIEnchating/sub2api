@@ -567,7 +567,10 @@ export default {
       passwordCopied: '密码已复制',
       creating: '创建中...',
       updating: '更新中...',
-      liveUsageHint: '每分钟刷新当前页。并发为当前占用／上限；RPM 为现有用户级限流计数／上限，每个自然分钟重置，可能包含被限流请求。上限为 0 表示不限额（∞），仍记录使用量；不包含在分组检查阶段被拒绝的请求。',
+      liveUsagePending: '待更新',
+      liveUsageCached: '已缓存',
+      liveUsageStale: '旧快照 · 待更新',
+      liveUsageHint: '展示缓存快照，后台按需采样；有效期 15 秒，超过 60 秒不再展示。悬停状态文字查看采样时间。并发为占用／上限；RPM 为用户级限流计数／上限，按自然分钟重置，可能包含被限流请求；不包含在分组检查阶段被拒绝的请求。上限 0 表示不限额（∞）。',
       liveConcurrency: '并发',
       liveUsageUnavailable: '暂不可用',
       columns: {
@@ -1029,6 +1032,7 @@ export default {
         minimax: 'MiniMax',
         opencode_go: 'OpenCode',
         typesafe: 'TypeSafe / Jev',
+        ollama_cloud: 'Ollama Cloud',
         composite: 'Composite',
       },
       saving: '保存中...',
@@ -1311,6 +1315,7 @@ export default {
         matchType: '匹配方式',
         endpoint: '端点',
         targetPlatform: '目标平台',
+        candidatePlatforms: '候选平台',
         upstreamModel: '上游模型',
         upstreamModelHint: '留空表示透传原始请求模型：前缀匹配下每个命中模型各自原样转发（如 deepseek-v4-flash、deepseek-v4-pro 分别转发）；填写则所有命中请求都固定转发该模型。',
         notes: '备注',
@@ -1343,6 +1348,8 @@ export default {
         },
         sources: {
           route: '路由',
+          accountModel: '账号映射',
+          accountPool: '跨平台账号池',
           detector: '内置识别'
         }
       },
@@ -1400,7 +1407,11 @@ export default {
         free: '免费 Fast',
         freeHint: 'Fast（priority）请求按同一请求的 Standard 价格向客户收费。',
         freeUltrafast: '免费 Ultra Fast',
-        freeUltrafastHint: 'Ultra Fast（ultrafast）请求按同一请求的 Standard 价格向客户收费。回退到 Fast 时，以「免费 Fast」开关为准。'
+        freeUltrafastHint: 'Ultra Fast（ultrafast）请求按同一请求的 Standard 价格向客户收费。回退到 Fast 时，以「免费 Fast」开关为准。',
+        fastOAuthOnly: '仅对 OAuth 账号生效',
+        fastOAuthOnlyHint: '仅在开启强制 Fast 时生效，只对 OAuth 账号强制；API Key、Setup Token 等其他账号不受此强制影响。强制 Ultra Fast 和全局策略仍独立生效，客户端也可自行请求 Fast。',
+        ultrafastOAuthOnly: '仅对 OAuth 账号生效',
+        ultrafastOAuthOnlyHint: '仅在开启强制 Ultra Fast 时生效，只对 OAuth 账号强制；API Key、Setup Token 等其他账号不受此强制影响。强制 Fast 和全局策略仍独立生效，客户端也可自行请求 Ultra Fast。',
       },
       invalidRequestFallback: {
         title: '无效请求兜底分组',

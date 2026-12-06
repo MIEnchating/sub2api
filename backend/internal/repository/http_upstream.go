@@ -328,6 +328,14 @@ func (s *httpUpstreamService) do(req *http.Request, proxyURL string, accountID i
 }
 
 func validateUpstreamAccountEgress(req *http.Request, proxyURL string, accountID int64) error {
+	// Reject an invalid or blocked proxy before target host validation/DNS.
+	if _, _, err := proxyurl.Parse(proxyURL); err != nil {
+		return err
+	}
+	// Reject an invalid or blocked proxy before target host validation/DNS.
+	if _, _, err := proxyurl.Parse(proxyURL); err != nil {
+		return err
+	}
 	if req == nil {
 		return nil
 	}

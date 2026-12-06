@@ -1732,6 +1732,7 @@ import Toggle from '@/components/common/Toggle.vue'
 import BaseButton from '@/components/common/BaseButton.vue'
 import FormInput from '@/components/common/FormInput.vue'
 import FormTextarea from '@/components/common/FormTextarea.vue'
+import { useRoute, useRouter } from 'vue-router'
 import UserKeyRiskNotices from '@/features/ip-audit/UserKeyRiskNotices.vue'
 import { ref, reactive, computed, watch, onMounted, onUnmounted, type ComponentPublicInstance } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -1741,6 +1742,10 @@ import { useClipboard } from '@/composables/useClipboard'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 
 const { t } = useI18n()
+const connectRoute = useRoute()
+const connectRouter = useRouter()
+// Only this fixed return target is accepted; never redirect to a supplied URL.
+const returnToConnect = connectRoute?.query.returnTo === 'connect' && connectRoute?.query.create === '1'
 import { keysAPI, authAPI, usageAPI, userGroupsAPI } from '@/api'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
@@ -2981,6 +2986,11 @@ const handleSubmit = async () => {
         : null;
       if (!oneTimeKey.value) appStore.showError(t('keys.secretUnavailable'));
       appStore.showSuccess(t("keys.keyCreatedSuccess"));
+      if (returnToConnect) {
+        closeModals()
+        await connectRouter.push({ path: '/connect', query: { key: String(createdKey.id) } })
+        return
+      }
       // Only advance tour if active, on submit step, and creation succeeded
       if (onboardingStore.isCurrentStep('[data-tour="key-form-submit"]')) {
         onboardingStore.nextStep(500);
@@ -3220,6 +3230,7 @@ function formatResetTime(resetAt: string | null): string {
 }
 
 onMounted(() => {
+  if (returnToConnect) showCreateModal.value = true
   loadSavedColumns()
   loadApiKeys()
   loadGroupPricing()

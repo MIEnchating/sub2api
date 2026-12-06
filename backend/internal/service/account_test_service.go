@@ -262,6 +262,9 @@ func (s *AccountTestService) SetOpenAIGatewayService(gateway *OpenAIGatewayServi
 // It only fills picker-only gaps (local display-name fallbacks, OAuth image choices)
 // on its own copy; the shared catalog and its cache stay untouched.
 func (s *AccountTestService) FetchOpenAIAccountModels(ctx context.Context, account *Account) ([]openai.Model, error) {
+	if err := account.ValidateInitialProxy(); err != nil {
+		return nil, err
+	}
 	if s == nil || s.openaiGatewayService == nil {
 		return nil, errors.New("OpenAI model discovery service is unavailable")
 	}
@@ -496,6 +499,19 @@ func (s *AccountTestService) TestAccountConnection(c *gin.Context, accountID int
 	if err != nil {
 		return s.sendErrorAndEnd(c, "Account not found")
 	}
+	if err := account.ValidateInitialProxy(); err != nil {
+		return s.sendErrorAndEnd(c, err.Error())
+	}
+	if boundURL, required, err := requiredOAuthMaintenanceProxy(ctx, account, s.accountRepo); err != nil {
+		return s.sendErrorAndEnd(c, err.Error())
+	} else if required {
+		if !IsInitialStaticProxy(account.Proxy, time.Now()) || account.Proxy.URL() != boundURL {
+			return s.sendErrorAndEnd(c, ErrOAuthInitialProxyUnavailable.Error())
+		}
+		if account.IsExcelBPSEnabled() || account.AuthConnectionID != "" || account.HasManagedOpenAIConnections() {
+			return s.sendErrorAndEnd(c, ErrOAuthInitialProxyRouteConflict.Error())
+		}
+	}
 	if expected, ok := ctx.Value(oauth429ExecutionKey{}).(*oauth429Execution); ok {
 		if account.ID != expected.AccountID || !OAuth429RequestModelSupported(account, modelID, expected.Endpoint, expected.CompactModel) || ResolveOAuth429TargetModel(account, modelID, expected.Endpoint, expected.CompactModel) != expected.Model || account.IsCredentialShadow() || account.IsSIWCEnabled() || account.IsExcelBPSEnabled() || account.IsPrismBrowserEnabledForModel(modelID) || isOpenAIImageModel(expected.Model) {
 			return s.sendErrorAndEnd(c, "Independent test target route is unavailable")
@@ -548,6 +564,12 @@ func (s *AccountTestService) TestAccountConnection(c *gin.Context, accountID int
 	}
 
 	// Route to platform-specific test method
+	// Ollama Cloud 有专属测试路径（默认测试模型取账号可出站模型、原生 Responses 探针），
+	// 须先于下面按入站协议分流的通用分支。
+	if account.IsOllamaCloud() {
+		return s.testOllamaCloudAccountConnection(c, account, modelID, prompt)
+	}
+
 	// 按入站协议分流的多协议供应商（国产厂商等）：按账号协议选测试路径。
 	if account.RoutesProtocolByInbound() {
 		switch account.GetAPIProtocol() {
@@ -672,6 +694,9 @@ func (s *AccountTestService) testModelRoutedAccountConnection(c *gin.Context, ac
 }
 
 func (s *AccountTestService) testModelRoutedResponsesConnection(c *gin.Context, account *Account, testModelID string, prompt string) error {
+	if account.IsOllamaCloud() {
+		testModelID = account.GetMappedModel(testModelID)
+	}
 	authToken := strings.TrimSpace(account.GetOpenAIProtocolAPIKey())
 	if authToken == "" {
 		return s.sendErrorAndEnd(c, "No API key available")
@@ -683,6 +708,43 @@ func (s *AccountTestService) testModelRoutedResponsesConnection(c *gin.Context, 
 	c.Writer.Flush()
 	s.sendEvent(c, TestEvent{Type: "test_start", Model: testModelID})
 	return s.testCNProviderAdaptiveResponsesConnection(c, account, testModelID, authToken, prompt)
+}
+
+// testOllamaCloudAccountConnection probes an Ollama Cloud account's native
+// endpoints per GetAPIProtocol. Falling through to the generic Claude tester
+// sent Claude Code payloads to {base}/v1/messages?beta=true, so ollama accounts
+// always failed the connection test regardless of account health. Adaptive
+// (the default protocol for ollama_cloud) probes Chat Completions + Anthropic
+// + native Responses in sequence; a pinned protocol probes that single endpoint.
+func (s *AccountTestService) testOllamaCloudAccountConnection(c *gin.Context, account *Account, modelID string, prompt string) error {
+	testModelID := strings.TrimSpace(modelID)
+	if testModelID == "" {
+		// 无静态目录：默认探测账号自身的第一个可出站模型（保存期门禁保证
+		// mapping 或 allowed_models 至少其一非空）。
+		testModelID = defaultOllamaCloudTestModel(account)
+	}
+	switch account.GetAPIProtocol() {
+	case APIProtocolAdaptive:
+		// 复用 CN adaptive 三端点探针：base_url 解析、Anthropic Bearer 头与
+		// Responses 无状态归一化均已按 ollama_cloud 适配。
+		return s.testCNProviderAdaptiveConnection(c, account, testModelID, prompt)
+	case APIProtocolAnthropic:
+		return s.testCNProviderAnthropicConnection(c, account, testModelID, prompt)
+	case APIProtocolResponses:
+		return s.testModelRoutedResponsesConnection(c, account, testModelID, prompt)
+	default:
+		return s.testCNProviderChatCompletionsConnection(c, account, testModelID, prompt)
+	}
+}
+
+// defaultOllamaCloudTestModel 返回 ollama_cloud 账号连接测试的默认模型：
+// model_mapping 目标优先，其次 extra.allowed_models 首项；两者皆空时退回
+// OpenAI 测试模型（仅出现在未过保存期门禁的账号上，由上游报错暴露）。
+func defaultOllamaCloudTestModel(account *Account) string {
+	if models := ollamaCloudOutboundModelNames(account); len(models) > 0 {
+		return models[0]
+	}
+	return openai.DefaultTestModel
 }
 
 func (s *AccountTestService) testCNProviderChatCompletionsConnection(c *gin.Context, account *Account, modelID string, prompt string) error {

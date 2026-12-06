@@ -128,6 +128,12 @@ func (h *OpenAIGatewayHandler) chatCompletions(c *gin.Context, probe *service.Gr
 
 	// 解析渠道级模型映射
 	channelMapping, _ := h.gatewayService.ResolveChannelMappingAndRestrict(c.Request.Context(), apiKey.GroupID, reqModel)
+	// composite 账号池请求：composite 作用域的渠道查找会跨平台行匹配（无 resolved
+	// 平台），映射/限制不可靠。canonical body 保持公开模型、选号也用公开模型；
+	// 平台作用域映射/限制在账号选定后按选中平台解析，非池请求保持原语义。
+	if compositePoolAttemptPolicyApplies(c, apiKey) {
+		channelMapping = service.ChannelMappingResult{MappedModel: reqModel}
+	}
 	forwardModel := openAIChannelForwardModel(channelMapping, reqModel)
 	c.Request = c.Request.WithContext(service.WithGatewayOpenAISelection(c.Request.Context(), reqModel, reqModel))
 	c.Request = c.Request.WithContext(service.WithOpenAIForwardModel(c.Request.Context(), forwardModel, false))
@@ -194,14 +200,27 @@ func (h *OpenAIGatewayHandler) chatCompletions(c *gin.Context, probe *service.Gr
 	ccPricingCtx, pricingAt := h.gatewayService.WithOpenAIRequestPricingContext(c.Request.Context(), apiKey.GroupID)
 	c.Request = c.Request.WithContext(ccPricingCtx)
 
+	// composite 账号池 per-attempt 平台策略状态：被配额/渠道限制拒绝的平台记入
+	// deniedPlatforms，重选时以 filtered candidate ctx 传 selector 做整平台 mask；
+	// 原请求 ctx 的候选池 immutable，不把选中账号写回。非池请求恒不生效。
+	poolDenials := newCompositePoolPlatformDenials()
+	var lastPolicyFailure compositePoolAttemptPolicyFailure
+
 	for {
 		if failoverClientGone(c) {
 			return
 		}
 		reqLog.Debug("openai_chat_completions.account_selecting", zap.Int("excluded_account_count", len(failedAccountIDs)))
-		selectionCtx, cancelSelection := recovery.waitContext(c.Request.Context())
+		selectionCtx, selectable := compositePoolSelectionRetryContext(c.Request.Context(), poolDenials)
+		if !selectable {
+			respondCompositePoolAttemptPolicyFailure(c, lastPolicyFailure, func(cc *gin.Context, status int, code, message string) {
+				h.handleStreamingAwareError(cc, status, code, message, streamStarted)
+			})
+			return
+		}
+		attemptSelectionCtx, cancelSelection := recovery.waitContext(selectionCtx)
 		selection, scheduleDecision, err := h.gatewayService.SelectAccountWithSchedulerForCapability(
-			selectionCtx,
+			attemptSelectionCtx,
 			apiKey.GroupID,
 			"",
 			sessionHash,
@@ -255,6 +274,10 @@ func (h *OpenAIGatewayHandler) chatCompletions(c *gin.Context, probe *service.Gr
 					h.handleTurnAdmissionError(c, lastAdmissionErr, streamStarted)
 				} else if lastFailoverErr != nil {
 					h.handleFailoverExhausted(c, lastFailoverErr, streamStarted)
+				} else if lastPolicyFailure.denied() {
+					respondCompositePoolAttemptPolicyFailure(c, lastPolicyFailure, func(cc *gin.Context, status int, code, message string) {
+						h.handleStreamingAwareError(cc, status, code, message, streamStarted)
+					})
 				} else {
 					h.handleStreamingAwareError(c, http.StatusBadGateway, "api_error", "Upstream request failed", streamStarted)
 				}
@@ -278,6 +301,55 @@ func (h *OpenAIGatewayHandler) chatCompletions(c *gin.Context, probe *service.Gr
 		_ = scheduleDecision
 		setOpsSelectedAccount(c, account.ID, account.Platform)
 
+		// composite 账号池请求的组 effort 策略在账号选定后按账号平台补齐；
+		// 放在槽位获取前，deny/over-limit 可直接终止而不占槽。
+		poolPolicyBody := body
+		if cappedBody, changed, err := applyCompositePoolReasoningEffortPolicyForSelectedAccount(c, apiKey, account, body); err != nil {
+			releaseCompositePoolSelection(selection)
+			respondOpenAIReasoningEffortPolicyError(c, err, func(cc *gin.Context, status int, code, message string) {
+				h.handleStreamingAwareError(cc, status, code, message, streamStarted)
+			})
+			return
+		} else if changed {
+			poolPolicyBody = cappedBody
+		}
+
+		// composite 账号池 per-attempt 平台策略：对实际选中平台补做 user×platform
+		// 配额预检与渠道映射/限制（准入 CheckBillingEligibility 时池没有 resolved
+		// 平台、这两个维度被跳过；不得只后扣不预检）。检查为纯读，不写 RPM/计数，
+		// 不得以重复调用 CheckBillingEligibility 代替。deny 不占并发槽：无状态
+		// 请求记 deniedPlatforms 后按 masked 候选池整平台重选；候选全部被业务
+		// 限制时按原语义终止，不误报 model unsupported。（chat 无 prevID 状态，
+		// 无 pinned 分支。）
+		attemptPolicy := compositePoolAttemptPolicy{AttemptCtx: c.Request.Context(), Mapping: channelMapping}
+		isPoolAttempt := false
+		if compositePoolAttemptPolicyApplies(c, apiKey) {
+			attemptPolicy = evaluateCompositePoolAttemptPolicy(
+				c.Request.Context(), h.billingCacheService, h.gatewayService, apiKey, subscription, account, reqModel, false)
+			isPoolAttempt = true
+			if attemptPolicy.Failure.denied() {
+				releaseCompositePoolSelection(selection)
+				// streaming-aware writer：并发排队心跳可能已开始流，终止时不能拼 JSON。
+				streamAwareWrite := func(cc *gin.Context, status int, code, message string) {
+					h.handleStreamingAwareError(cc, status, code, message, streamStarted)
+				}
+				if attemptPolicy.Failure.deniesPlatform() {
+					poolDenials.deny(account.Platform)
+				}
+				lastPolicyFailure = attemptPolicy.Failure
+				// 同时排除该账号：下一轮 masked ctx 下 sticky 层对 excluded 账号
+				// 提前返回（不 clear），不会把原 sticky 账号当 platform mismatch
+				// 清掉粘性绑定；其它平台成功后按用户目标正常改绑。
+				failedAccountIDs[account.ID] = struct{}{}
+				_, ok := compositePoolSelectionRetryContext(c.Request.Context(), poolDenials)
+				if !ok {
+					respondCompositePoolAttemptPolicyFailure(c, attemptPolicy.Failure, streamAwareWrite)
+					return
+				}
+				continue
+			}
+		}
+
 		accountReleaseFunc, slotResult := h.acquireOpenAIAccountSlot(c, apiKey.GroupID, sessionHash, selection, reqStream, &streamStarted, reqLog, nil, recovery)
 		if slotResult == openAISlotAcquireVetoed {
 			// 转发准入否决：排除该账号重新选号；否决次数达上限则按无可用账号终止。
@@ -290,6 +362,7 @@ func (h *OpenAIGatewayHandler) chatCompletions(c *gin.Context, probe *service.Gr
 		if slotResult != openAISlotAcquireOK {
 			return
 		}
+		account = selection.Account
 		retryRPM, rpmErr := rpmAdmission.acquire(c.Request.Context(), h.gatewayService, account, accountReleaseFunc, failedAccountIDs)
 		if retryRPM {
 			continue
@@ -303,7 +376,15 @@ func (h *OpenAIGatewayHandler) chatCompletions(c *gin.Context, probe *service.Gr
 		service.SetOpsLatencyMs(c, service.OpsRoutingLatencyMsKey, time.Since(routingStart).Milliseconds())
 		forwardStart := time.Now()
 
-		forwardBody := openAIModelMappedBody(body, channelMapping.Mapped, channelMapping.MappedModel, h.gatewayService.ReplaceModelInBody)
+		forwardBody := poolPolicyBody
+		if channelMapping.Mapped {
+			forwardBody = h.gatewayService.ReplaceModelInBody(poolPolicyBody, channelMapping.MappedModel)
+		}
+		// 池请求按选中平台的渠道映射从 poolPolicyBody 派生本次 attempt 的 body：
+		// 公开模型 → 选中平台渠道映射 → 账号 model_mapping（forward 服务内应用）。
+		if isPoolAttempt {
+			forwardBody = openAIModelMappedBody(poolPolicyBody, attemptPolicy.Mapping.Mapped, attemptPolicy.Mapping.MappedModel, h.gatewayService.ReplaceModelInBody)
+		}
 		writerSizeBeforeForward := c.Writer.Size()
 		forwardCtx := c.Request.Context()
 		if recovery.stopIfExpired(accountReleaseFunc) {
@@ -325,6 +406,11 @@ func (h *OpenAIGatewayHandler) chatCompletions(c *gin.Context, probe *service.Gr
 					accountReleaseFunc()
 				}
 			}()
+			if isPoolAttempt {
+				forwardCtx = attemptPolicy.AttemptCtx
+			}
+			forwardCtx = service.ContextWithSelectionProfitGate(forwardCtx, selection)
+			forwardCtx = service.ContextWithSelectionPriorityRequest(forwardCtx, selection)
 			return h.gatewayService.ForwardAsChatCompletions(rpmAdmission.forwardContext(forwardCtx, account), c, account, forwardBody, promptCacheKey, "")
 		}()
 		if probe != nil {
@@ -376,10 +462,18 @@ func (h *OpenAIGatewayHandler) chatCompletions(c *gin.Context, probe *service.Gr
 			clientIP := ip.GetClientIP(c)
 			inboundEndpoint := GetInboundEndpoint(c)
 			upstreamEndpoint := resolveOpenAIUpstreamEndpoint(c, account, res)
+			// 池请求按选中平台计量 user×platform 配额（尝试 ctx 携带 resolved 平台）；
+			// 非池保持准入语义不变。
+			if err == nil && openAIForwardSucceededForScheduling(res) {
+				service.ConfirmGroupRouteServed(c.Request.Context(), apiKey)
+			}
 			quotaPlatform := service.QuotaPlatform(c.Request.Context(), apiKey)
+			if isPoolAttempt {
+				quotaPlatform = service.QuotaPlatform(attemptPolicy.AttemptCtx, apiKey)
+			}
 			sessionID := service.ExtractClientSessionID(c)
 			cyberBlocked := service.GetOpsCyberPolicy(c) != nil
-			channelUsageFields := clientRequestedUsageFields(c, channelMapping, reqModel, res.UpstreamModel)
+			channelUsageFields := clientRequestedUsageFields(c, attemptPolicy.Mapping, reqModel, res.UpstreamModel)
 			h.submitOpenAIUsageRecordTask(usageHTTPContext(c), res, func(ctx context.Context) {
 				if err := h.gatewayService.RecordUsage(ctx, &service.OpenAIRecordUsageInput{
 					Result:             res,

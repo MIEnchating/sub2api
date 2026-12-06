@@ -320,18 +320,20 @@ type CreateGroupInput struct {
 	// 支持的模型系列（仅 antigravity 平台使用）
 	SupportedModelScopes []string
 	// OpenAI Messages 调度配置（仅 openai 平台使用）
-	AllowMessagesDispatch       bool
-	AllowLive                   bool
-	ForceOpenAIFast             bool
-	ForceOpenAIServiceTier      *string // Forced OpenAI tier: empty, priority, or ultrafast.
-	ForceOpenAIUltrafast        bool
-	FreeOpenAIFast              bool
-	FreeOpenAIUltrafast         bool
-	DefaultMappedModel          string
-	RequireOAuthOnly            bool
-	RequirePrivacySet           bool
-	MessagesDispatchModelConfig OpenAIMessagesDispatchModelConfig
-	ModelAllowlist              GroupModelAllowlist
+	AllowMessagesDispatch         bool
+	AllowLive                     bool
+	ForceOpenAIFast               bool
+	ForceOpenAIServiceTier        *string // Forced OpenAI tier: empty, priority, or ultrafast.
+	ForceOpenAIUltrafast          bool
+	FreeOpenAIFast                bool
+	FreeOpenAIUltrafast           bool
+	DefaultMappedModel            string
+	RequireOAuthOnly              bool
+	RequirePrivacySet             bool
+	MessagesDispatchModelConfig   OpenAIMessagesDispatchModelConfig
+	ModelAllowlist                GroupModelAllowlist
+	ForceOpenAIUltrafastOAuthOnly bool
+	ForceOpenAIFastOAuthOnly      bool
 	// CodexModelsManifestConfig 固定账号 manifest 配置；创建路径禁止开启，仅编辑可配置。
 	CodexModelsManifestConfig GroupCodexModelsManifestConfig
 	StrictFailover            StrictFailoverConfig
@@ -414,18 +416,20 @@ type UpdateGroupInput struct {
 	// 支持的模型系列（仅 antigravity 平台使用）
 	SupportedModelScopes *[]string
 	// OpenAI Messages 调度配置（仅 openai 平台使用）
-	AllowMessagesDispatch       *bool
-	AllowLive                   *bool
-	ForceOpenAIFast             *bool
-	ForceOpenAIServiceTier      *string // Forced OpenAI tier: empty, priority, or ultrafast.
-	ForceOpenAIUltrafast        *bool
-	FreeOpenAIFast              *bool
-	FreeOpenAIUltrafast         *bool
-	DefaultMappedModel          *string
-	RequireOAuthOnly            *bool
-	RequirePrivacySet           *bool
-	MessagesDispatchModelConfig *OpenAIMessagesDispatchModelConfig
-	ModelAllowlist              *GroupModelAllowlist
+	AllowMessagesDispatch         *bool
+	AllowLive                     *bool
+	ForceOpenAIFast               *bool
+	ForceOpenAIServiceTier        *string // Forced OpenAI tier: empty, priority, or ultrafast.
+	ForceOpenAIUltrafast          *bool
+	FreeOpenAIFast                *bool
+	FreeOpenAIUltrafast           *bool
+	DefaultMappedModel            *string
+	RequireOAuthOnly              *bool
+	RequirePrivacySet             *bool
+	MessagesDispatchModelConfig   *OpenAIMessagesDispatchModelConfig
+	ModelAllowlist                *GroupModelAllowlist
+	ForceOpenAIUltrafastOAuthOnly *bool
+	ForceOpenAIFastOAuthOnly      *bool
 	// CodexModelsManifestConfig nil 表示不修改；非 openai 平台会被归一化为关闭。
 	CodexModelsManifestConfig *GroupCodexModelsManifestConfig
 	StrictFailover            *StrictFailoverConfig
@@ -455,8 +459,10 @@ const (
 )
 
 type CreateAccountInput struct {
-	ProxyMode                string            // 受限写入在验权后选择代理。
-	OAuthImportSource        OAuthImportSource `json:"-"`
+	ProxyMode                string                        // 受限写入在验权后选择代理。
+	OAuthImportSource        OAuthImportSource             `json:"-"`
+	InitialProxyIDs          []int64                       `json:"-"` // Server-owned, create-only pool selection.
+	InitialAPIKeyDisposition *OAuthAPIKeyDispositionConfig `json:"-"`
 	initialAutoSchedule      *bool
 	Name                     string
 	Notes                    *string
@@ -477,11 +483,10 @@ type CreateAccountInput struct {
 	GroupSyncEnabled         *bool
 	ProbeEnabled             *bool
 	Schedulable              *bool
-	InitialAPIKeyDisposition *OAuthAPIKeyDispositionConfig `json:"-"`
-	InitialOpenAITwoFA       bool                          `json:"-"`
-	InitialAdmissionPlan     *ScheduledTestPlan            `json:"-"`
-	InitialQualityPlan       *ScheduledTestPlan            `json:"-"`
-	GroupRateMultiplier      *float64                      // 账号级分组计费倍率（>=0，默认 1）
+	InitialOpenAITwoFA       bool               `json:"-"`
+	InitialAdmissionPlan     *ScheduledTestPlan `json:"-"`
+	InitialQualityPlan       *ScheduledTestPlan `json:"-"`
+	GroupRateMultiplier      *float64           // 账号级分组计费倍率（>=0，默认 1）
 	// SkipDefaultGroupBind prevents auto-binding to platform default group when GroupIDs is empty.
 	SkipDefaultGroupBind bool
 	// SkipMixedChannelCheck skips the mixed channel risk check when binding groups.
@@ -812,6 +817,7 @@ type adminServiceImpl struct {
 	compositeRouteRepo     CompositeModelRouteRepository
 	compositeResolver      *CompositeRouteResolver
 
+	billingService        *BillingService
 	userPlatformQuotaRepo UserPlatformQuotaRepository
 	lottery               *LotteryService
 	// 分组平台变更后用来失效渠道缓存；可为 nil（缓存会在 TTL 到期后自然重建）
@@ -858,7 +864,12 @@ func NewAdminService(
 	compositeResolver *CompositeRouteResolver,
 	channelCacheInvalidator ChannelCacheInvalidator,
 	userPlatformQuotaRepo UserPlatformQuotaRepository,
+	billingServices ...*BillingService,
 ) AdminService {
+	var billingService *BillingService
+	if len(billingServices) > 0 {
+		billingService = billingServices[0]
+	}
 	return &adminServiceImpl{
 		cfg:                  cfg,
 		userRepo:             userRepo,
@@ -886,6 +897,7 @@ func NewAdminService(
 		affiliateService:     affiliateService,
 		compositeRouteRepo:   compositeRouteRepo,
 		compositeResolver:    compositeResolver,
+		billingService:       billingService,
 
 		channelCacheInvalidator: channelCacheInvalidator,
 		userPlatformQuotaRepo:   userPlatformQuotaRepo,

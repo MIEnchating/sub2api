@@ -5,6 +5,17 @@ import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 import type { InternalAxiosRequestConfig } from 'axios'
 import { getAutoConfig } from '@/api/admin/autoConfig'
 import { defaultExcelBPSDefaults } from '@/utils/excelBPSDefaults'
+// The independently tested guard card has its own read endpoint; this editor
+// suite must not issue real XHRs or reuse unrelated account-list payloads.
+vi.mock('@/api/admin/costGuard', () => ({
+  getCostGuard: vi.fn().mockResolvedValue({
+    config: { enabled: false, auto_resume: true, max_rate_multiplier: 0, max_age_seconds: 900, hysteresis_percent: 5 },
+    revision: '2026-12-06T12:00:00Z',
+    evaluation: { status: 'disabled', reason: 'disabled', source: 'sub2api.effective_rate_multiplier', held: false }
+  }),
+  saveCostGuard: vi.fn()
+}))
+
 vi.mock('@/api/admin/autoConfig', () => ({ getAutoConfig: vi.fn() }))
 beforeEach(() => { setActivePinia(createPinia()); vi.mocked(getAutoConfig).mockResolvedValue({ excel_bps: defaultExcelBPSDefaults() } as Awaited<ReturnType<typeof getAutoConfig>>) })
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -1829,6 +1840,55 @@ describe('EditAccountModal', () => {
         { pattern: 'qwen*', protocol: 'anthropic' }
       ]
     })
+  })
+
+  it('edits the Ollama Cloud monthly credit in credits mode', async () => {
+    const account = buildAccount()
+    account.platform = 'ollama_cloud'
+    account.credentials = {
+      api_key: 'sk-ollama',
+      account_mode: 'ollama_credits',
+      api_protocol: 'chat_completions',
+      base_url: 'https://ollama.com/v1',
+      monthly_credit_usd: 60
+    }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+
+    const wrapper = mountModal(account)
+    const input = wrapper.get('[data-testid="edit-ollama-monthly-credit-usd"]')
+    expect((input.element as HTMLInputElement).value).toBe('60')
+    await input.setValue('300')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+
+    expect(updateAccountMock).toHaveBeenCalledTimes(1)
+    expect(updateAccountMock.mock.calls[0]?.[1]?.credentials).toMatchObject({
+      account_mode: 'ollama_credits',
+      monthly_credit_usd: 300
+    })
+  })
+
+  it('drops the Ollama Cloud monthly credit in legacy mode', async () => {
+    const account = buildAccount()
+    account.platform = 'ollama_cloud'
+    account.credentials = {
+      api_key: 'sk-ollama',
+      account_mode: 'ollama_legacy',
+      api_protocol: 'chat_completions',
+      base_url: 'https://ollama.com/v1',
+      monthly_credit_usd: 60
+    }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+
+    const wrapper = mountModal(account)
+    expect(wrapper.find('[data-testid="edit-ollama-monthly-credit-usd"]').exists()).toBe(false)
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+
+    expect(updateAccountMock).toHaveBeenCalledTimes(1)
+    const credentials = updateAccountMock.mock.calls[0]?.[1]?.credentials
+    expect(credentials).toMatchObject({ account_mode: 'ollama_legacy' })
+    expect('monthly_credit_usd' in credentials).toBe(false)
   })
 
   it('treats a legacy OpenCode account without account_mode as GO', async () => {
@@ -3857,6 +3917,19 @@ describe('independent account cost multiplier', () => {
     expect(updateAccountMock.mock.calls.at(-1)?.[1]?.extra?.cost_multiplier_auto_sync).toBe(true)
     wrapper.unmount()
   })
+  it('saves explicit model sync changes and omits a stale unchanged policy', async () => {
+    const account = { ...buildAccount(), extra: { model_whitelist_auto_sync: { enabled: false } } }
+    const wrapper = mountModal(account)
+    expect(wrapper.get('[data-testid="model-auto-sync-toggle"]').attributes('aria-checked')).toBe('false')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock.mock.calls[0]?.[1]?.extra).not.toHaveProperty('model_whitelist_auto_sync')
+    await wrapper.get('[data-testid="model-auto-sync-toggle"]').trigger('click')
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock.mock.calls.at(-1)?.[1]?.extra?.model_whitelist_auto_sync).toEqual({ enabled: true })
+    wrapper.unmount()
+  })
   it('rejects a negative cost before saving', async () => {
     const wrapper = mountModal()
     await wrapper.get('[data-testid="account-cost-multiplier"]').setValue(-1)
@@ -4517,5 +4590,93 @@ describe('OpenAI OAuth account RPM editor', () => {
     await flushPromises()
     expect(wrapper.get('[data-testid="account-rpm-setting"]').getComponent(NewFeatureBadge).find('button').exists()).toBe(false)
     expect(wrapper.get('[data-testid="account-rpm-limit"]').exists()).toBe(true)
+  })
+})
+
+describe('EditAccountModal ollama_cloud regressions', () => {
+  beforeEach(() => {
+    resetPlatformCatalog()
+    authIsSimpleMode.value = true
+    updateAccountMock.mockReset()
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+  })
+
+  it('defaults missing api_protocol to adaptive and loads extra.allowed_models whitelist', async () => {
+    const account = {
+      ...buildAccount(),
+      platform: 'ollama_cloud',
+      type: 'apikey',
+      credentials: {
+        api_key: 'sk-ollama',
+        account_mode: 'ollama_legacy'
+      },
+      extra: {
+        allowed_models: ['qwen3.5:397b', 'gpt-oss:120b']
+      }
+    } as any
+    updateAccountMock.mockResolvedValue(account)
+    const wrapper = mountModal(account)
+
+    expect(wrapper.get('[data-testid="model-whitelist-value"]').text()).toBe('qwen3.5:397b,gpt-oss:120b')
+
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    expect(updateAccountMock).toHaveBeenCalledTimes(1)
+    const payload = updateAccountMock.mock.calls[0]?.[1]
+    const submitted = payload?.credentials
+    expect(submitted).toMatchObject({
+      account_mode: 'ollama_legacy',
+      api_protocol: 'adaptive',
+      base_url: 'https://ollama.com/v1',
+      model_mapping: {
+        'qwen3.5:397b': 'qwen3.5:397b',
+        'gpt-oss:120b': 'gpt-oss:120b'
+      },
+      api_base_urls: {
+        chat_completions: 'https://ollama.com/v1',
+        responses: 'https://ollama.com/v1',
+        anthropic: 'https://ollama.com'
+      }
+    })
+    expect(payload?.extra?.allowed_models).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('preserves custom base_url in chat_completions protocol and clears threshold override when switching to credits', async () => {
+    const account = {
+      ...buildAccount(),
+      platform: 'ollama_cloud',
+      type: 'apikey',
+      credentials: {
+        api_key: 'sk-ollama',
+        account_mode: 'ollama_legacy',
+        api_protocol: 'chat_completions',
+        base_url: 'https://ollama-relay.internal/v1',
+        account_scheduling_threshold: 85,
+        model_mapping: { 'qwen3.5:397b': 'qwen3.5:397b' }
+      },
+      extra: {}
+    } as any
+    updateAccountMock.mockResolvedValue(account)
+    const wrapper = mountModal(account)
+
+    const creditsBtn = wrapper
+      .get('[data-testid="edit-generic-account-mode"]')
+      .findAll('button')
+      .find((btn) => btn.text().includes('admin.accounts.ollamaCloud.accountMode.credits'))
+    expect(creditsBtn).toBeDefined()
+    await creditsBtn!.trigger('click')
+    await flushPromises()
+
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    expect(updateAccountMock).toHaveBeenCalledTimes(1)
+    const submitted = updateAccountMock.mock.calls[0]?.[1]?.credentials
+    expect(submitted).toMatchObject({
+      account_mode: 'ollama_credits',
+      api_protocol: 'chat_completions',
+      base_url: 'https://ollama-relay.internal/v1',
+      monthly_credit_usd: 60,
+      account_scheduling_threshold: null
+    })
+    wrapper.unmount()
   })
 })

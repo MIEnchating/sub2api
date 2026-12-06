@@ -26,7 +26,8 @@ const rows = await Promise.all(scenarios.map(async (name, index) => {
   return { ...payload.data.items[0], id: 101 + index, email: `${name}@example.test`, username: name }
 }))
 await fs.mkdir(output, { recursive: true })
-const evidence = { synthetic: true, paidRequests: 0, liveApiCalls: 0, sources: [], checks: [] }
+const captureTime = Math.max(...rows.flatMap(row => [row.live_usage?.concurrency?.sampled_at, row.live_usage?.rpm?.sampled_at]).filter(Boolean).map(value => Date.parse(value)))
+const evidence = { captureTime, synthetic: true, paidRequests: 0, liveApiCalls: 0, sources: [], checks: [] }
 const browser = await chromium.launch({ headless: true })
 
 async function capture(root, sha, label) {
@@ -43,7 +44,7 @@ async function capture(root, sha, label) {
   const prefix = 'virtual:user-live-review/'
   const modules = {
     api: `export const adminAPI = {
-      users: { list: async () => ({ items: ${JSON.stringify(rows)}, total: ${rows.length}, pages: 1, page: 1, page_size: 20 }) },
+      users: { getLiveUsage: async () => ({ snapshots: {} }), list: async () => ({ items: ${JSON.stringify(rows)}, total: ${rows.length}, pages: 1, page: 1, page_size: 20 }) },
       groups: { getAll: async () => [], getAllIncludingInactive: async () => [] },
       dashboard: { getBatchUsersUsage: async () => ({ stats: {} }) },
       userAttributes: { listEnabledDefinitions: async () => [], getBatchUserAttributes: async () => ({ values: {} }) }
@@ -94,11 +95,13 @@ async function capture(root, sha, label) {
   try {
     await server.listen()
     context = await browser.newContext({ viewport: { width: 1440, height: 1100 } })
-    await context.addInitScript(() => {
+    await context.addInitScript(captureTime => {
+      // Render the captured handler samples at their observation time, then age them explicitly.
+      Date.now = () => captureTime
       // Keep table focus identical on both fixed sources; no product CSS overlays.
       localStorage.setItem('user-hidden-columns', JSON.stringify(['notes', 'role', 'groups', 'subscriptions', 'balance', 'balance_platform_quota', 'usage', 'usage_anthropic', 'usage_openai', 'usage_gemini', 'usage_antigravity', 'concurrency', 'status', 'last_active_at', 'last_used_at', 'created_at']))
       localStorage.setItem('user-column-settings-version', '3')
-    })
+    }, captureTime)
     const page = await context.newPage()
     const errors = []
     page.on('pageerror', error => errors.push(error.message))

@@ -327,15 +327,17 @@ func (s *GatewayService) buildUpstreamRequestAnthropicAPIKeyCompatibility(
 	token string,
 ) (*http.Request, []byte, error) {
 	body = stripDeferredToolCacheControl(body)
-	targetURL := claudeAPIURL
-	baseURL := getAnthropicGatewayBaseURL(account)
-	if baseURL != "" {
-		validatedURL, err := s.validateUpstreamBaseURL(baseURL)
-		if err != nil {
-			return nil, nil, err
-		}
-		targetURL = buildAnthropicMessagesURL(validatedURL)
+	if err := s.enforceOllamaCloudRequestPricingPreflight(ctx, c, account, body, gjson.GetBytes(body, "model").String()); err != nil {
+		return nil, nil, err
 	}
+	targetURL, err := s.anthropicUpstreamTargetURL(account, "/v1/messages")
+	if err != nil {
+		return nil, nil, err
+	}
+	if targetURL == "" {
+		targetURL = claudeAPIURL
+	}
+	baseURL := getAnthropicGatewayBaseURL(account)
 
 	stripClaudeCodeIdentity := account != nil && account.IsAnthropicStripClaudeCodeIdentityEnabled()
 	if stripClaudeCodeIdentity {
@@ -431,5 +433,6 @@ func (s *GatewayService) buildUpstreamRequestAnthropicAPIKeyCompatibility(
 	if isDeepseekOfficialHost(req.URL.String()) {
 		req = req.WithContext(WithHTTPUpstreamRedirectsDisabled(req.Context()))
 	}
+	SetOpsUpstreamRequestTarget(c, req, gjson.GetBytes(body, "model").String())
 	return req, body, nil
 }

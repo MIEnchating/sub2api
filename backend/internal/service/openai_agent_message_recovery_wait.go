@@ -34,7 +34,7 @@ func (s *defaultOpenAIAccountScheduler) checkOpenAIAgentRecoveryCooldown(ctx con
 	// HTTP continuation requires an API-key owner even when its authorization
 	// anchors exist. A quota reset cannot make OAuth previous_response_id valid.
 	// Check before retaining any evidence; WS OAuth continuation remains valid.
-	if recovery.userID > 0 && req.PreviousResponseID != "" && !account.IsOpenAIApiKey() {
+	if recovery.userID > 0 && req.PreviousResponseID != "" && !nativeHTTPResponsesOwnerSupported(ctx, account) {
 		return openAIAgentRecoveryError("http_previous_response_unsupported")
 	}
 	now := time.Now()

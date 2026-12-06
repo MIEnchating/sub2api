@@ -110,12 +110,14 @@ func stripCodexFingerprintSeedFromExtraUpdate(extra map[string]any) map[string]a
 	_, seedExists := extra["codex_fingerprint_seed"]
 	_, admissionExists := extra[service.OpenAITwoFAAdmissionExtraKey]
 	_, degradationExists := extra[service.OAuthDegradationActionExtraKey]
-	if !seedExists && !admissionExists && !degradationExists {
+	_, costGuardExists := extra[service.UpstreamCostGuardExtraKey]
+	_, costGuardStateExists := extra[service.UpstreamCostGuardStateExtraKey]
+	if !seedExists && !admissionExists && !degradationExists && !costGuardExists && !costGuardStateExists {
 		return extra
 	}
 	stripped := make(map[string]any, len(extra)-1)
 	for key, value := range extra {
-		if key == "codex_fingerprint_seed" || key == service.OpenAITwoFAAdmissionExtraKey || key == service.OAuthDegradationActionExtraKey {
+		if key == "codex_fingerprint_seed" || key == service.OpenAITwoFAAdmissionExtraKey || key == service.OAuthDegradationActionExtraKey || key == service.UpstreamCostGuardExtraKey || key == service.UpstreamCostGuardStateExtraKey {
 			continue
 		}
 		stripped[key] = value
@@ -145,7 +147,7 @@ func (r *accountRepository) Create(ctx context.Context, account *service.Account
 	if scoped := r.accountTransactionScope(ctx); scoped != r {
 		return scoped.Create(ctx, account)
 	}
-	if account != nil && account.InitialAPIKeyDisposition != nil {
+	if account != nil && (account.InitialAPIKeyDisposition != nil || len(account.InitialProxyIDs) > 0) {
 		groups := make([]service.AccountGroup, 0, len(account.GroupIDs))
 		for _, id := range account.GroupIDs {
 			groups = append(groups, service.AccountGroup{GroupID: id, Priority: 50})
@@ -193,6 +195,11 @@ func createAccountRecord(ctx context.Context, client *dbent.Client, account *ser
 		account.Schedulable = false
 	}
 
+	if len(account.InitialProxyIDs) > 0 {
+		if err := allocateInitialStaticProxy(ctx, client, account); err != nil {
+			return err
+		}
+	}
 	account.Extra = copyJSONMap(account.Extra)
 	delete(account.Extra, service.OAuthDegradationActionExtraKey)
 	account.Extra = stripAccountQualityProjections(account.Extra)
@@ -209,6 +216,8 @@ func createAccountRecord(ctx context.Context, client *dbent.Client, account *ser
 		}
 	}
 
+	delete(account.Extra, service.UpstreamCostGuardExtraKey)
+	delete(account.Extra, service.UpstreamCostGuardStateExtraKey)
 	if account.Platform == service.PlatformDeepseek {
 		delete(account.Extra, "deepseek_tools_supported")
 	}
@@ -516,6 +525,7 @@ func (r *accountRepository) GetByIDs(ctx context.Context, ids []int64) ([]*servi
 		if entAcc.Edges.Proxy != nil {
 			out.Proxy = proxyEntityToService(entAcc.Edges.Proxy)
 		}
+		out.GuardInitialProxy()
 
 		if groups, ok := groupsByAccount[entAcc.ID]; ok {
 			out.Groups = groups
@@ -1027,6 +1037,9 @@ func lockAndMergeAccountProbeExtra(
 		}
 	}
 	extra := service.MergeOpenAICodexTicketExtra(service.StripRetiredAccountExtra(copyJSONMap(normalizeJSONMap(account.Extra))), currentExtra)
+	if required, _ := currentExtra[service.OAuthInitialProxyRequiredExtraKey].(bool); required {
+		extra[service.OAuthInitialProxyRequiredExtraKey] = true
+	}
 	if identityUnchanged {
 		extra = preserveCommittedCodexUsage(extra, currentExtra)
 	}
@@ -1071,7 +1084,7 @@ func lockAndMergeAccountProbeExtra(
 	// Isolation is server-owned. A normal save must use the latest value read
 	// under this row lock, including absence after a legitimate restoration.
 	// Never revive, erase or replace it from a client/service snapshot.
-	for _, key := range []string{service.OAuthDegradationActionExtraKey, service.QualityModelIsolationKey} {
+	for _, key := range []string{service.OAuthDegradationActionExtraKey, service.QualityModelIsolationKey, service.UpstreamCostGuardExtraKey, service.UpstreamCostGuardStateExtraKey} {
 		delete(extra, key)
 		if state, exists := currentExtra[key]; exists {
 			if extra == nil {
@@ -1259,7 +1272,7 @@ func lockAndMergeAccountProbeExtra(
 	// Resolve omission against the locked row, including a concurrent deletion.
 	// Do this after platform portability so omitted account-wide costs stay fresh;
 	// probe penalties still follow the platform transition's discard contract.
-	for _, key := range []string{service.AccountCostMultiplierExtraKey, service.AccountCostAutoSyncExtraKey, service.TokenProcurementBasisKey, service.AccountProbePenaltyExtraKey} {
+	for _, key := range []string{service.AccountCostMultiplierExtraKey, service.AccountCostAutoSyncExtraKey, service.ModelWhitelistAutoSyncExtraKey, service.TokenProcurementBasisKey, service.AccountProbePenaltyExtraKey} {
 		if service.AccountPlatformChanging(ctx) && key == service.AccountProbePenaltyExtraKey {
 			continue
 		}
@@ -4060,7 +4073,15 @@ func (r *accountRepository) BulkUpdate(ctx context.Context, ids []int64, updates
 			return 0, err
 		}
 		credentialPlaceholder = "$" + itoa(idx)
-		setClauses = append(setClauses, "credentials = COALESCE(credentials, '{}'::jsonb) || "+credentialPlaceholder+"::jsonb")
+		credExpr := "COALESCE(credentials, '{}'::jsonb) || " + credentialPlaceholder + "::jsonb"
+		if rawBase, hasBase := updates.Credentials["base_url"].(string); hasBase && strings.TrimSpace(rawBase) != "" {
+			if _, hasAPIBaseURLs := updates.Credentials["api_base_urls"]; !hasAPIBaseURLs {
+				baseExpr := "btrim(" + credentialPlaceholder + "::jsonb ->> 'base_url')"
+				anthropicBaseExpr := "COALESCE(NULLIF(regexp_replace(" + baseExpr + ", '/v1/?$', ''), ''), " + baseExpr + ")"
+				credExpr = "CASE WHEN platform = 'ollama_cloud' AND jsonb_typeof(credentials -> 'api_base_urls') = 'object' THEN (" + credExpr + ") || jsonb_build_object('api_base_urls', jsonb_build_object('chat_completions', " + baseExpr + ", 'responses', " + baseExpr + ", 'anthropic', " + anthropicBaseExpr + ")) ELSE " + credExpr + " END"
+			}
+		}
+		setClauses = append(setClauses, "credentials = "+credExpr)
 		args = append(args, payload)
 		idx++
 	}
@@ -4071,8 +4092,8 @@ func (r *accountRepository) BulkUpdate(ctx context.Context, ids []int64, updates
 	}
 	if _, ok := updates.Credentials["base_url"]; ok {
 		ollamaGroupIdentityChanges = append(ollamaGroupIdentityChanges,
-			"NOT ("+ollamaCloudBaseURLMatchesSQL("credentials ->> 'base_url'")+
-				" AND "+ollamaCloudBaseURLMatchesSQL(credentialPlaceholder+"::jsonb ->> 'base_url'")+")")
+			"COALESCE(NOT ("+ollamaCloudBaseURLMatchesSQL("credentials ->> 'base_url'")+
+				" AND "+ollamaCloudBaseURLMatchesSQL(credentialPlaceholder+"::jsonb ->> 'base_url'")+"), true)")
 	}
 
 	// OpenCode Go 身份清理与 Ollama 同范式但更精确：仅当旧行按新谓词属于 OpenCode
@@ -4514,6 +4535,7 @@ func (r *accountRepository) accountsToService(ctx context.Context, accounts []*d
 				out.Proxy = proxy
 			}
 		}
+		out.GuardInitialProxy()
 		out.ProxyFallbackOriginID = acc.ProxyFallbackOriginID
 		if acc.ProxyFallbackOriginID != nil {
 			if op, ok := proxyMap[*acc.ProxyFallbackOriginID]; ok && op != nil {

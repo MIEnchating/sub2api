@@ -601,6 +601,11 @@ func (s *OpenAIQuotaService) prepareUpstreamCall(ctx context.Context, accountID 
 		}
 	}
 
+	var requiredProxy bool
+	proxyURL, requiredProxy, err = requiredOAuthMaintenanceProxy(ctx, account, s.proxyRepo)
+	if err != nil {
+		return "", "", "", false, err
+	}
 	chatGPTAccountID = strings.TrimSpace(account.GetCredential("chatgpt_account_id"))
 	if chatGPTAccountID == "" {
 		// Fall back to organization_id — some legacy accounts only persisted poid.
@@ -611,7 +616,7 @@ func (s *OpenAIQuotaService) prepareUpstreamCall(ctx context.Context, accountID 
 	}
 
 	requestProxy := account.OpenAIRequestProxyEnabled()
-	if requestProxy {
+	if requestProxy && !requiredProxy {
 		// Validate the saved group before token maintenance can issue network
 		// requests. Request mode must never use the legacy single/direct exit.
 		proxyURL, err = resolveOpenAIMaintenanceProxy(ctx, account, s.proxyRepo)
@@ -634,9 +639,7 @@ func (s *OpenAIQuotaService) prepareUpstreamCall(ctx context.Context, accountID 
 	}
 	fedRAMP = account.IsChatGPTAccountFedRAMP()
 
-	if !requestProxy {
-		// Revalidate managed proxies before issuing quota requests so an unavailable
-		// account route cannot silently fall back to direct egress.
+	if !requiredProxy && !requestProxy {
 		proxyURL, err = resolveOpenAIAccountProxyURL(ctx, s.proxyRepo, account)
 		if err != nil {
 			return "", "", "", false, err

@@ -161,6 +161,7 @@ type upstreamBillingProbeSettingRepo struct {
 
 type upstreamBillingProbeHTTPStub struct {
 	calls          atomic.Int64
+	balanceCalls   atomic.Int64
 	active         atomic.Int64
 	maxActive      atomic.Int64
 	beforeResponse func()
@@ -180,6 +181,7 @@ func (u *upstreamBillingProbeHTTPStub) Do(req *http.Request, proxyURL string, ac
 		u.beforeResponse()
 	}
 	if req.URL.Path == upstreamBalanceProbePath {
+		u.balanceCalls.Add(1)
 		return &http.Response{StatusCode: http.StatusNotFound, Body: http.NoBody}, nil
 	}
 	return &http.Response{
@@ -386,6 +388,41 @@ func TestUpstreamBillingProbeAdaptiveCNUsesChatProtocolBaseURL(t *testing.T) {
 	require.Equal(t, "https://chat-relay.example/v1/sub2api/billing", upstream.requests[0].URL.String())
 	require.Equal(t, "chat-relay.example", upstream.requests[1].URL.Host)
 	require.Equal(t, upstreamBalanceProbePath, upstream.requests[1].URL.Path)
+}
+
+// Scenario: ollama_cloud adaptive 账号配置 api_base_urls[chat_completions] 时，
+// 探测 base 与出站 base 同源（读分协议地址，而非 legacy credentials.base_url）。
+func TestUpstreamBillingProbeAdaptiveOllamaCloudUsesChatProtocolBaseURL(t *testing.T) {
+	account := &Account{
+		ID:          19,
+		Platform:    PlatformOllamaCloud,
+		Type:        AccountTypeAPIKey,
+		Status:      StatusActive,
+		Concurrency: 1,
+		Credentials: map[string]any{
+			"api_key":      "sk-sensitive",
+			"api_protocol": APIProtocolAdaptive,
+			"base_url":     "https://legacy-relay.example/v1",
+			"api_base_urls": map[string]any{
+				APIProtocolChatCompletions: "https://chat.example/v1",
+			},
+		},
+		Extra: map[string]any{UpstreamBillingProbeEnabledExtraKey: true},
+	}
+	repo := &upstreamBillingProbeAccountRepo{accounts: map[int64]*Account{account.ID: account}}
+	upstream := &httpUpstreamRecorder{resp: &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": []string{"application/json"}},
+		Body:       upstreamBillingProbeValidBody(),
+	}}
+	svc := newUpstreamBillingProbeTestService(repo, upstream, &upstreamBillingProbeSettingRepo{})
+
+	snapshot, err := svc.ProbeAccount(context.Background(), account.ID)
+
+	require.NoError(t, err)
+	require.Equal(t, UpstreamBillingProbeStatusOK, snapshot.Status)
+	require.NotEmpty(t, upstream.requests)
+	require.Equal(t, "https://chat.example/v1/sub2api/billing", upstream.requests[0].URL.String())
 }
 
 func TestUpstreamBillingProbeSyncsResolvedRateForAllAPIKeyPlatforms(t *testing.T) {

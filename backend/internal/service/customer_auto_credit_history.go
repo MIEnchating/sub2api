@@ -7,7 +7,12 @@ import (
 
 // AutoCreditRepository only reads the retained ledger. Automatic issuance and
 // configuration remain retired; customer history cannot change balances.
+type AutoCreditOutstandingRepository interface {
+	OutstandingByUsers(context.Context, []int64) (map[int64]string, error)
+}
+
 type AutoCreditRepository interface {
+	AutoCreditOutstandingRepository
 	GetPage(context.Context, int64, string, int64) (*AutoCreditState, error)
 }
 type AutoCreditConfig struct {

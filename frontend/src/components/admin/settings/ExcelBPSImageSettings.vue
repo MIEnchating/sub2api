@@ -1,7 +1,7 @@
 <template>
   <div class="card" data-testid="excel-bps-image-settings">
     <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
-      <h2 id="settings-section-features-excel-bps-images" tabindex="-1" class="text-lg font-semibold text-gray-900 dark:text-white">
+      <h2 tabindex="-1" class="text-lg font-semibold text-gray-900 dark:text-white">
         {{ t('admin.settings.features.excelBpsImages.title') }}
       </h2>
       <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">

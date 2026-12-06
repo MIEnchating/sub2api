@@ -136,9 +136,16 @@ def check_primary_batch_image(root, names, ref, rule):
         actual = path.read_text(encoding='utf-8', errors='replace') if path.is_file() else ''
         actual_markers = primary_batch_markers(name, actual, marker)
         expected_markers = Counter()
-        if name in official_mixed:
-            source = reference_contents(root, ref, name).decode('utf-8', errors='replace')
-            expected_markers = primary_batch_markers(name, source, marker)
+        reference_name = name
+        if name not in official_mixed and name.endswith('/i18n/locales/en/console.ts'):
+            # This fork lazy-loads console messages separately; retain the
+            # primary's native batch-image catalogue imported by its full locale.
+            reference_name = name.replace('/i18n/locales/en/console.ts', '/i18n/locales/en/index.ts')
+        elif name not in official_mixed and name.endswith('/i18n/locales/zh/console.ts'):
+            reference_name = name.replace('/i18n/locales/zh/console.ts', '/i18n/locales/zh/index.ts')
+        if name in official_mixed or reference_name != name:
+            source = reference_contents(root, ref, reference_name).decode('utf-8', errors='replace')
+            expected_markers = primary_batch_markers(reference_name, source, marker)
         if actual_markers != expected_markers:
             failures.append(f'{name}: 批量生图接线偏离主上游，需逐段核对来源')
     return failures

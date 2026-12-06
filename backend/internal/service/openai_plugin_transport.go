@@ -41,6 +41,14 @@ func (s *OpenAIGatewayService) doOpenAIUpstream(request *http.Request, proxyURL 
 			return nil, err
 		}
 	}
+	if account.RequireInitialProxy() {
+		if err := account.ValidateInitialProxy(); err != nil {
+			return nil, err
+		}
+		if request.Header.Get(openAICodexTurnStateHeader) != "" || account.AuthConnectionID != "" || account.HasManagedOpenAIConnections() {
+			return nil, ErrOAuthInitialProxyRouteConflict
+		}
+	}
 	if err := verifyDeepseekFileDestination(request.Context(), s.cache, account, request.URL); err != nil {
 		return nil, &deepseekDestinationError{err}
 	}

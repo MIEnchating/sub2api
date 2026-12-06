@@ -1,6 +1,7 @@
 <template>
   <AppLayout>
     <div class="mx-auto max-w-6xl space-y-6">
+      <div><h1 class="text-2xl font-bold">{{ t('admin.settings.title') }}</h1><p class="mt-1 text-gray-500">{{ t('admin.settings.description') }}</p></div>
       <!-- Loading State -->
       <div v-if="loading" class="flex items-center justify-center py-12">
         <div
@@ -50,6 +51,12 @@
                   class="settings-tab-badge"
                 />
                 <NewFeatureBadge
+                  v-if="tab.key === 'security'"
+                  :notice-id="NEW_FEATURE_NOTICES.qqConnectLogin"
+                  :user-id="authStore.user?.id"
+                  class="settings-tab-badge"
+                />
+                <NewFeatureBadge
                   v-if="tab.key === 'features'"
                   :notice-id="NEW_FEATURE_NOTICES.protocolFeatureSwitches"
                   :user-id="authStore.user?.id"
@@ -94,7 +101,9 @@
       </section>
       <CodexTicketFeatureSettings v-if="activeTab === 'features'" />
       <ExcelBPSProtocolSettings v-if="activeTab === 'features'" />
-      <ExcelBPSImageSettings v-if="activeTab === 'features'" />
+      <div v-if="activeTab === 'features'" id="settings-section-features-excel-bps-images">
+        <ExcelBPSImageSettings />
+      </div>
       <ServerlessSettings v-if="activeTab === 'gateway'" :user-id="authStore.user?.id" />
       <!-- Independently saved settings stay outside this form. -->
       <form @submit.prevent="saveSettings" class="space-y-6" novalidate>
@@ -3593,6 +3602,61 @@
                       {{ t("admin.settings.dingtalk.syncDeptTargetHint") }}
                     </p>
                   </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
+              <h2 id="settings-section-qq-connect" tabindex="-1" class="flex items-center gap-2 text-lg font-semibold text-gray-900 dark:text-white">
+                {{ t("admin.settings.qqConnect.title") }}
+                <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.qqConnectLogin" :user-id="authStore.user?.id" />
+              </h2>
+              <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                {{ t("admin.settings.qqConnect.description") }}
+              </p>
+            </div>
+            <div class="space-y-4 p-6">
+              <div class="flex items-center justify-between">
+                <span class="text-sm font-medium text-gray-900 dark:text-white">
+                  {{ t("admin.settings.qqConnect.enable") }}
+                </span>
+                <Toggle v-model="form.qq_connect_enabled" :aria-label="t('admin.settings.qqConnect.enable')" />
+              </div>
+              <div v-if="form.qq_connect_enabled" class="grid gap-4 md:grid-cols-2">
+                <div>
+                  <label for="qq-connect-app-id" class="input-label">{{ t("admin.settings.qqConnect.appId") }}</label>
+                  <input id="qq-connect-app-id" v-model.trim="form.qq_connect_app_id" type="text" class="input" />
+                </div>
+                <div>
+                  <label for="qq-connect-app-key" class="input-label">{{ t("admin.settings.qqConnect.appKey") }}</label>
+                  <input
+                    id="qq-connect-app-key"
+                    v-model.trim="form.qq_connect_app_key"
+                    type="password"
+                    class="input"
+                    autocomplete="new-password"
+                    :placeholder="form.qq_connect_app_key_configured ? t('admin.settings.qqConnect.appKeyConfigured') : ''"
+                    :aria-describedby="form.qq_connect_app_key_configured ? 'qq-connect-app-key-hint' : undefined"
+                  />
+                  <p v-if="form.qq_connect_app_key_configured" id="qq-connect-app-key-hint" class="input-hint">
+                    {{ t("admin.settings.qqConnect.appKeyHint") }}
+                  </p>
+                </div>
+                <div class="md:col-span-2">
+                  <label for="qq-connect-redirect-url" class="input-label">{{ t("admin.settings.qqConnect.redirectUrl") }}</label>
+                  <input
+                    id="qq-connect-redirect-url"
+                    v-model.trim="form.qq_connect_redirect_url"
+                    type="url"
+                    class="input"
+                    :placeholder="qqRedirectUrlSuggestion"
+                    aria-describedby="qq-connect-redirect-url-hint"
+                  />
+                  <p id="qq-connect-redirect-url-hint" class="input-hint">
+                    {{ t("admin.settings.qqConnect.redirectUrlHint", { url: qqRedirectUrlSuggestion }) }}
+                  </p>
                 </div>
               </div>
             </div>
@@ -7687,6 +7751,7 @@
         <div v-show="activeTab === 'features'" class="space-y-6">
           <ErrorRequestSettings v-model="form.error_requests_balance_mode" :user-id="authStore.user?.id" />
         <SmartOpsSidebarSettings v-model="form.smart_ops_hidden_menu_items" />
+        <GroupQualityRoutingSettings v-model="form.api_key_group_quality_routing_enabled" :multi-group-enabled="form.api_key_multi_group_enabled" :user-id="authStore.user?.id" />
         <div class="card" data-testid="api-key-multi-group-settings">
           <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
             <h2 id="settings-section-api-key-multi-group" tabindex="-1" class="flex items-center gap-2 text-lg font-semibold text-gray-900 dark:text-white">
@@ -9705,8 +9770,14 @@
           <BackupSettings />
         </div>
 
+        <!-- Tab: Appearance (site theme; the panel loads and saves on its own) -->
+        <div v-if="activeTab === 'appearance'" id="settings-section-site-theme-title" data-testid="settings-appearance">
+          <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.customerThemes" :user-id="authStore.user?.id" />
+          <ThemeCustomizer />
+        </div>
+
         <!-- Save dock — sticky so long tabs never require scrolling to the end -->
-        <div v-show="activeTab !== 'backup' && activeTab !== 'gptDirect'" class="settings-save-dock">
+        <div v-show="activeTab !== 'backup' && activeTab !== 'appearance' && activeTab !== 'gptDirect'" class="settings-save-dock">
           <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.settingsSaveDock" :user-id="authStore.user?.id" />
           <BaseButton
             type="submit"
@@ -9867,6 +9938,7 @@ import ProxySelector from "@/components/common/ProxySelector.vue";
 import ImageUpload from "@/components/common/ImageUpload.vue";
 import BackupSettings from "@/views/admin/BackupView.vue";
 import ServerlessSettings from "@/components/settings/ServerlessSettings.vue";
+import ThemeCustomizer from "@/components/admin/theme/ThemeCustomizer.vue";
 import EmailTemplateEditor from "@/views/admin/settings/EmailTemplateEditor.vue";
 import RechargeBonusTierEditor from "@/components/admin/settings/RechargeBonusTierEditor.vue";
 import {
@@ -9892,6 +9964,7 @@ import { extractApiErrorMessage, extractI18nErrorMessage } from "@/utils/apiErro
 import { useAppStore, useAuthStore } from "@/stores";
 import { formatBalanceRechargeMultiplier } from "@/utils/rechargeBonus";
 import { useAdminSettingsStore } from "@/stores/adminSettings";
+import GroupQualityRoutingSettings from "@/components/admin/GroupQualityRoutingSettings.vue";
 import SmartOpsSidebarSettings from "@/components/settings/SmartOpsSidebarSettings.vue";
 import ErrorRequestSettings from '@/components/settings/ErrorRequestSettings.vue';
 import NewFeatureBadge from "@/components/common/NewFeatureBadge.vue";
@@ -9982,6 +10055,7 @@ const { activeTab, selectSettingsTab } = useSettingsNavigation(loading, loadFail
 const settingsTabs = [
   { key: "gptDirect" as SettingsTab, icon: "gift" as const },
   { key: "general" as SettingsTab, icon: "home" as const },
+  { key: "appearance" as SettingsTab, icon: "sun" as const },
   { key: "agreement" as SettingsTab, icon: "document" as const },
   { key: "features" as SettingsTab, icon: "bolt" as const },
   { key: "security" as SettingsTab, icon: "shield" as const },
@@ -10605,6 +10679,7 @@ type SettingsForm = Omit<
 > & {
   /** Form always binds a concrete boolean (SystemSettings marks this optional). */
   api_key_multi_group_enabled: boolean;
+  api_key_group_quality_routing_enabled: boolean;
   channel_monitor_hide_throughput: boolean;
   channel_monitor_show_quota: boolean;
   channel_monitor_hide_user_ranking: boolean;
@@ -10617,6 +10692,7 @@ type SettingsForm = Omit<
   aliyun_captcha_access_key_secret: string;
   linuxdo_connect_client_secret: string;
   dingtalk_connect_client_secret: string;
+  qq_connect_app_key: string;
   wechat_connect_app_secret: string;
   wechat_connect_open_app_secret: string;
   wechat_connect_mp_app_secret: string;
@@ -10828,6 +10904,12 @@ const form = reactive<SettingsForm>({
   linuxdo_connect_client_secret: "",
   linuxdo_connect_client_secret_configured: false,
   linuxdo_connect_redirect_url: "",
+  // QQ Connect OAuth 登录
+  qq_connect_enabled: false,
+  qq_connect_app_id: "",
+  qq_connect_app_key: "",
+  qq_connect_app_key_configured: false,
+  qq_connect_redirect_url: "",
   // DingTalk Connect OAuth 登录
   dingtalk_connect_enabled: false,
   dingtalk_connect_client_id: "",
@@ -11003,6 +11085,7 @@ const form = reactive<SettingsForm>({
   // Subscription feature switch (user sidebar "My Subscriptions" entry)
   subscription_enabled: true,
   api_key_multi_group_enabled: true,
+  api_key_group_quality_routing_enabled: false,
   // Model Plaza feature switches + description
   model_plaza_enabled: false,
   model_plaza_require_auth: false,
@@ -11678,6 +11761,8 @@ function buildApiCallbackUrl(path: string): string {
   return `${apiRoot}${path.startsWith("/") ? path : `/${path}`}`;
 }
 
+const qqRedirectUrlSuggestion = computed(() => buildApiCallbackUrl("/auth/oauth/qq/callback"));
+
 // LinuxDo OAuth redirect URL suggestion
 const linuxdoRedirectUrlSuggestion = computed(() => {
   return buildApiCallbackUrl("/auth/oauth/linuxdo/callback");
@@ -12075,6 +12160,7 @@ async function loadSettings() {
     form.channel_monitor_hide_user_ranking = Boolean(
       settings.channel_monitor_hide_user_ranking
     );
+    form.api_key_group_quality_routing_enabled = settings.api_key_group_quality_routing_enabled === true;
     form.api_key_multi_group_enabled = settings.api_key_multi_group_enabled !== false;
     form.prism_browser_enabled = Boolean(settings.prism_browser_enabled);
     form.prism_browser_base_url = settings.prism_browser_base_url || "http://127.0.0.1:8319/v1";
@@ -12138,6 +12224,7 @@ async function loadSettings() {
     form.aliyun_captcha_access_key_secret = "";
     form.linuxdo_connect_client_secret = "";
     form.dingtalk_connect_client_secret = "";
+    form.qq_connect_app_key = "";
     form.github_oauth_client_secret = "";
     form.google_oauth_client_secret = "";
     form.wechat_connect_app_secret = "";
@@ -12618,6 +12705,10 @@ async function saveSettings() {
       linuxdo_connect_client_secret:
         form.linuxdo_connect_client_secret || undefined,
       linuxdo_connect_redirect_url: form.linuxdo_connect_redirect_url,
+      qq_connect_enabled: form.qq_connect_enabled,
+      qq_connect_app_id: form.qq_connect_app_id,
+      qq_connect_app_key: form.qq_connect_app_key || undefined,
+      qq_connect_redirect_url: form.qq_connect_redirect_url,
       dingtalk_connect_enabled: form.dingtalk_connect_enabled,
       dingtalk_connect_client_id: form.dingtalk_connect_client_id,
       dingtalk_connect_client_secret:
@@ -12876,6 +12967,7 @@ async function saveSettings() {
       // Subscription feature switch
       subscription_enabled: form.subscription_enabled,
       api_key_multi_group_enabled: form.api_key_multi_group_enabled,
+      api_key_group_quality_routing_enabled: form.api_key_group_quality_routing_enabled,
       // Model Plaza feature switches + description
       model_plaza_enabled: form.model_plaza_enabled,
       model_plaza_require_auth: form.model_plaza_require_auth,
@@ -12985,6 +13077,7 @@ async function saveSettings() {
     form.aliyun_captcha_access_key_secret = "";
     form.linuxdo_connect_client_secret = "";
     form.dingtalk_connect_client_secret = "";
+    form.qq_connect_app_key = "";
     form.github_oauth_client_secret = "";
     form.google_oauth_client_secret = "";
     form.wechat_connect_app_secret = "";

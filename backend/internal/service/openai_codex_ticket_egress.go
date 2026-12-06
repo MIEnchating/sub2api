@@ -344,9 +344,15 @@ func (s *OpenAIGatewayService) pinCodexTicketEgressFromHeader(ctx context.Contex
 	if err := validateOpenAIIPv6Route(account, proxyURL); err != nil {
 		return "", noop, err
 	}
+	if account.RequireInitialProxy() && h.Get(openAICodexTurnStateHeader) != "" {
+		return "", noop, ErrOAuthInitialProxyRouteConflict
+	}
 	ticket := s.boundCodexTicketFromHeader(ctx, h, account)
 	if ticket == nil {
 		return proxyURL, noop, nil
+	}
+	if account.RequireInitialProxy() {
+		return "", noop, ErrOAuthInitialProxyRouteConflict
 	}
 	if account.IsManagedIPv6Bound() {
 		if ticket.HarvestProxyURL != proxyURL || ticket.HarvestNodeID != "" || ticket.HarvestNodeName != "" {
@@ -354,12 +360,15 @@ func (s *OpenAIGatewayService) pinCodexTicketEgressFromHeader(ctx context.Contex
 		}
 		return proxyURL, noop, nil
 	}
-	return s.pinStoredCodexTicketEgress(ctx, ticket, proxyURL)
+	return s.pinStoredCodexTicketEgress(ctx, account, ticket, proxyURL)
 }
 
 // A single complete ticket determines the egress for self and reuse acquisition.
-func (s *OpenAIGatewayService) pinStoredCodexTicketEgress(ctx context.Context, ticket *openAICodexTicket, proxyURL string) (string, func(), error) {
+func (s *OpenAIGatewayService) pinStoredCodexTicketEgress(ctx context.Context, account *Account, ticket *openAICodexTicket, proxyURL string) (string, func(), error) {
 	noop := func() {}
+	if account.RequireInitialProxy() {
+		return "", noop, ErrOAuthInitialProxyRouteConflict
+	}
 	if s.accountRepo != nil && ticket != nil && ticket.AccountID > 0 {
 		a, err := s.accountRepo.GetByID(ctx, ticket.AccountID)
 		if err != nil {

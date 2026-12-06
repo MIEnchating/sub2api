@@ -1,5 +1,17 @@
 export default {
     accounts: {
+      costGuard: {
+        title: 'Upstream declared rate guard',
+        hint: 'Compare this Sub2API account’s declared effective multiplier (including peak periods) with your explicit ceiling. Off by default; never falls back to the account accounting multiplier.',
+        enabled: 'Enable declared rate ceiling', threshold: 'Effective multiplier ceiling (×)', age: 'Maximum quote age (seconds)',
+        hysteresis: 'Recovery hysteresis (%)', resume: 'Release this guard after the rate falls below the ceiling minus hysteresis',
+        applied: 'Current guard record', held: 'Scheduling held by this guard', notHeld: 'No guard hold', rate: 'Current effective multiplier',
+        source: 'Source', observed: 'Quote received', save: 'Save guard settings separately', reload: 'Reload',
+        failed: 'Read or save failed. The account may have changed; reload before retrying.',
+        boundary: 'This is not a profit or unit-price guard. Missing, stale, unknown-provider or ambiguous multi-group quotes cannot add or release a hold. Disabling releases only this guard; manual, balance, authentication and quality restrictions remain effective.',
+        states: { disabled: 'Disabled', inconclusive: 'Unknown', blocked: 'Over ceiling or awaiting recovery', clear: 'Within ceiling' },
+        reasons: { disabled: 'Not enabled', invalid_config: 'Invalid configuration', missing_quote: 'No quote', unsupported_account: 'Unsupported account type', probe_disabled: 'Billing probe disabled', unknown_provider: 'Unrecognized Sub2API source', probe_failed: 'Billing probe failed', stale_quote: 'Stale quote or invalid timestamp', scope_unknown: 'Ambiguous groups or billing scope', unknown_rate: 'Unknown or zero rate', exceeded_threshold: 'Effective multiplier exceeds ceiling', awaiting_recovery: 'Recovery conditions not met', within_threshold: 'Comparable multiplier within ceiling' },
+      },
       statsRead: {"failed": "Could not load usage. Please retry.", "missing": "Some account usage is missing. Please retry.", "retry": "Retry", "updated": "Updated {time}", "stale": "Showing previous data; refresh failed", "lifetimePending": "Updating lifetime usage", "lifetimeStale": "Lifetime usage is stale", "lifetimeUnknown": "Lifetime usage unavailable"},
       testRequestStarted: 'Test request started; waiting for an upstream response',
       excelAuthErrors: {
@@ -173,6 +185,7 @@ export default {
         antigravityArgonWeekly: 'A·wk',
         antigravityOther5h: 'C·5h',
         antigravityOtherWeekly: 'C·wk',
+        ollama_cloud: 'Ollama Cloud',
       },
       cnProviders: {
         accountMode: {
@@ -411,6 +424,16 @@ export default {
       usageWindowsHint: '"5h / 7d" are the upstream account\'s official rolling usage windows (e.g. OpenAI ChatGPT, Claude). They are imposed by the upstream provider on the account itself — not configured by sub2api, and unrelated to the models you map. Usage resets automatically once each window rolls over, and the limit cannot be lifted from within sub2api.',
       ollamaCloud: {
         title: 'Ollama Cloud usage',
+        accountMode: {
+          title: 'Account mode',
+          legacy: 'Legacy (rolling window)',
+          legacyDesc: 'Metered and monitored via the official 5h / 7d rolling windows',
+          credits: 'Credits (monthly pool)',
+          creditsDesc: 'Metered and monitored via a monthly USD credit pool',
+          monthlyCreditUsd: 'Monthly credit (USD)',
+          monthlyCreditUsdPlaceholder: 'e.g. 60',
+          monthlyCreditUsdInvalid: 'Monthly credit must be a positive number'
+        },
         sessionSecurityHint: 'The browser session is encrypted at rest and sent only to the fixed official settings URL.',
         configured: 'Configured',
         notConfigured: 'Not configured',
@@ -430,6 +453,7 @@ export default {
         sevenDay: '7 day',
         sevenDayShort: '7d',
         balance: 'Balance',
+        monthlyPoolShort: 'Pool',
         models: 'Models',
         status: 'Status',
         updatedAt: 'Updated',
@@ -437,6 +461,11 @@ export default {
         unauthorized: 'Session expired',
         failed: 'Refresh failed',
         windowWithReset: '{percent} used, resets {reset}',
+        eligibleReason: {
+          platform_not_eligible: 'Platform is not in the Ollama Cloud usage allowlist',
+          wrong_account_type: 'Only API key accounts support usage queries',
+          unsupported_base_url: 'base_url is not the official ollama.com host; usage is unavailable'
+        },
         loadFailed: 'Failed to load Ollama Cloud usage settings',
         sessionSaved: 'Ollama browser session saved',
         sessionSaveFailed: 'Failed to save Ollama browser session',
@@ -2492,6 +2521,8 @@ export default {
         failed: 'Could not read credentials or account is unsupported. Check its configuration and retry.',
       },
       gatewayProvider: 'Upstream provider',
+      modelWhitelistAutoSync: 'Automatically sync model whitelist',
+      modelWhitelistAutoSyncHint: 'Allow upstream model sync during account list auto-refresh. Disable to preserve a manual whitelist; manual sync remains available. New accounts with an explicit whitelist start disabled.',
       batchUpstream: {
         stop: 'Stop queued accounts',
         retry: 'Retry failed accounts only',

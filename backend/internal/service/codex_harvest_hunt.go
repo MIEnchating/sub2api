@@ -11,6 +11,9 @@ import (
 
 // Singleflight owns the entire node hunt, not each individual HTTP attempt.
 func (s *OpenAIGatewayService) probeOnceOpenAICodexTicket(ctx context.Context, account *Account, model string) {
+	if account.RequireInitialProxy() {
+		return
+	}
 	if account != nil && (account.AuthConnectionID != "" || account.HasManagedOpenAIConnections()) {
 		return
 	}
@@ -29,6 +32,9 @@ func (s *OpenAIGatewayService) probeOnceOpenAICodexTicket(ctx context.Context, a
 }
 
 func (s *OpenAIGatewayService) huntCodexHarvestTicket(ctx context.Context, account *Account, model string) {
+	if account.RequireInitialProxy() {
+		return
+	}
 	if !s.codexHarvestRunMu.TryRLock() {
 		return
 	}

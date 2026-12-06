@@ -151,14 +151,21 @@ func (s *GatewayService) buildUpstreamRequestAnthropicAPIKeyPassthrough(
 	if !account.IsAnthropicPayloadPassthroughEnabled() {
 		return s.buildUpstreamRequestAnthropicAPIKeyCompatibility(ctx, c, account, body, token)
 	}
+	if err := s.enforceOllamaCloudRequestPricingPreflight(ctx, c, account, body, gjson.GetBytes(body, "model").String()); err != nil {
+		return nil, nil, err
+	}
 	targetURL := claudeAPIURL
 	baseURL := getAnthropicGatewayBaseURL(account)
-	if baseURL != "" {
-		validatedURL, err := s.validateUpstreamBaseURL(baseURL)
+	if account.Type == AccountTypeAPIKey {
+		protocolTargetURL, err := s.anthropicUpstreamTargetURL(account, "/v1/messages")
 		if err != nil {
 			return nil, nil, err
 		}
-		targetURL = buildAnthropicMessagesURL(validatedURL)
+		if protocolTargetURL != "" {
+			targetURL = protocolTargetURL
+		} else if account.Platform != PlatformAnthropic {
+			return nil, nil, fmt.Errorf("account %d (%s) has no anthropic base url and cannot default to api.anthropic.com", account.ID, account.Platform)
+		}
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(body))
@@ -228,6 +235,7 @@ func (s *GatewayService) buildUpstreamRequestAnthropicAPIKeyPassthrough(
 		req.GetBody = nil
 		body = original.Wire
 	}
+	SetOpsUpstreamRequestTarget(c, req, gjson.GetBytes(policyBody, "model").String())
 	return req, body, nil
 }
 

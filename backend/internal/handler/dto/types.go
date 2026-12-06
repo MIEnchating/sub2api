@@ -188,11 +188,13 @@ type AdminGroup struct {
 	ForceOpenAIServiceTier string `json:"force_openai_service_tier"`
 	ForceOpenAIUltrafast   bool   `json:"force_openai_ultrafast"`
 	// 免费加速档位是管理端计费策略。
-	FreeOpenAIFast      bool `json:"free_openai_fast"`
-	FreeOpenAIUltrafast bool `json:"free_openai_ultrafast"`
-	StreamOnly          bool `json:"stream_only"`
-	CodexCLIOnly        bool `json:"codex_cli_only"`
-	BlockSubagents      bool `json:"block_subagents"`
+	ForceOpenAIUltrafastOAuthOnly bool `json:"force_openai_ultrafast_oauth_only"`
+	ForceOpenAIFastOAuthOnly      bool `json:"force_openai_fast_oauth_only"`
+	FreeOpenAIFast                bool `json:"free_openai_fast"`
+	FreeOpenAIUltrafast           bool `json:"free_openai_ultrafast"`
+	StreamOnly                    bool `json:"stream_only"`
+	CodexCLIOnly                  bool `json:"codex_cli_only"`
+	BlockSubagents                bool `json:"block_subagents"`
 
 	// 分组利润控制（margin/buffer 为小数存储）。
 	// 仅管理员可见：这三个字段与同响应中的 rate_multiplier 相乘即可反推出
@@ -477,19 +479,20 @@ type AccountGroup struct {
 }
 
 type Proxy struct {
-	ManagedIPv6      string    `json:"managed_ipv6,omitempty"`
-	ManagedIPv6State string    `json:"managed_ipv6_state,omitempty"`
-	MihomoNodeID     string    `json:"mihomo_node_id,omitempty"`
-	ID               int64     `json:"id"`
-	Name             string    `json:"name"`
-	Protocol         string    `json:"protocol"`
-	Host             string    `json:"host"`
-	Port             int       `json:"port"`
-	Username         string    `json:"username"`
-	Password         string    `json:"-"`
-	Status           string    `json:"status"`
-	CreatedAt        time.Time `json:"created_at"`
-	UpdatedAt        time.Time `json:"updated_at"`
+	ManagedIPv6           string    `json:"managed_ipv6,omitempty"`
+	ManagedIPv6State      string    `json:"managed_ipv6_state,omitempty"`
+	MihomoNodeID          string    `json:"mihomo_node_id,omitempty"`
+	ID                    int64     `json:"id"`
+	Name                  string    `json:"name"`
+	Protocol              string    `json:"protocol"`
+	Host                  string    `json:"host"`
+	Port                  int       `json:"port"`
+	Username              string    `json:"username"`
+	Password              string    `json:"-"`
+	Status                string    `json:"status"`
+	CreatedAt             time.Time `json:"created_at"`
+	UpdatedAt             time.Time `json:"updated_at"`
+	InitialStaticEligible bool      `json:"initial_static_eligible"`
 
 	ExpiresAt      *time.Time `json:"expires_at"`
 	FallbackMode   string     `json:"fallback_mode"`
@@ -525,6 +528,7 @@ type AdminProxy struct {
 
 // AdminProxyWithAccountCount 是管理员接口使用的带账号统计的 proxy DTO。
 type AdminProxyWithAccountCount struct {
+	OAuthUsageToday int64 `json:"oauth_usage_today"`
 	AdminProxy
 	AccountCount   int64      `json:"account_count"`
 	LatencyMs      *int64     `json:"latency_ms,omitempty"`

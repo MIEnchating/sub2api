@@ -136,6 +136,7 @@ type SettingService struct {
 	groupSmartWSMu                     sync.Mutex
 	groupSmartWSGeneration             uint64
 	groupSmartWSCache                  map[int64]groupSmartWSCacheEntry
+	groupQualityPolicyCache            groupQualityPolicyCache
 	scopedAdminKeyRepo                 ScopedAdminKeyRepository
 	IPRisk                             *iprisk.Manager     // Initialized before requests start.
 	Serverless                         *serverless.Manager // Initialized before requests start.
@@ -445,6 +446,14 @@ func (s *SettingService) LoadForwardedClientIPSettings(ctx context.Context) erro
 
 	s.cfg.SetForwardedClientIPSettings(enabled, headers)
 	return headersErr
+}
+
+var qqConnectSettingKeys = []string{
+	SettingKeyQQConnectEnabled,
+	SettingKeyQQConnectAppID,
+	SettingKeyQQConnectAppKey,
+	SettingKeyQQConnectRedirectURL,
+	SettingKeyQQConnectFrontendRedirectURL,
 }
 
 // GetAllSettings 获取所有系统设置

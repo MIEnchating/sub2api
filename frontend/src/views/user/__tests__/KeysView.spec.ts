@@ -9,6 +9,9 @@ import KeysView from '../KeysView.vue'
 import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import { formatDateLocalInput, getBrowserTimeZone } from '@/utils/format'
 
+const connectNavigation = vi.hoisted(() => ({ query: {} as Record<string, string>, push: vi.fn() }))
+vi.mock('vue-router', async (original) => ({ ...await original<typeof import('vue-router')>(), useRoute: () => connectNavigation, useRouter: () => ({ push: connectNavigation.push }) }))
+
 enableAutoUnmount(afterEach)
 
 const {
@@ -392,6 +395,8 @@ describe('user KeysView column settings', () => {
   })
 
   beforeEach(() => {
+    connectNavigation.query = {}
+    connectNavigation.push.mockReset()
     auth.isAdmin = false
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
@@ -496,6 +501,18 @@ describe('user KeysView column settings', () => {
     expect(wrapper.get('[data-test="usage"]').text()).toContain('$2.0000')
     expect(wrapper.get('[data-test="usage"]').text()).not.toContain('$99.0000')
     wrapper.unmount()
+  })
+
+  it('returns from the existing create form to the hub with only the created ID', async () => {
+    connectNavigation.query = { create: '1', returnTo: 'connect' }
+    const wrapper = await mountView()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+    const vm = wrapper.vm as unknown as { formData: { name: string; group_id: number | null }; handleSubmit: () => Promise<void> }
+    vm.formData.name = 'Fictional setup key'
+    vm.formData.group_id = 1
+    await vm.handleSubmit()
+    expect(createKey).toHaveBeenCalled()
+    expect(connectNavigation.push).toHaveBeenCalledWith({ path: '/connect', query: { key: '1' } })
   })
 
   it('hands off only the clicked key and uses the configured API base independently of CCS', async () => {

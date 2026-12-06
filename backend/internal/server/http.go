@@ -163,7 +163,8 @@ func configureTrustedProxies(r *gin.Engine, cfg config.ServerConfig) {
 
 // ProvideHTTPServer 提供 HTTP 服务器
 func ProvideHTTPServer(cfg *config.Config, router *gin.Engine, lifecycle *Lifecycle) *http.Server {
-	httpHandler := http.Handler(router)
+	// Normalize gateway paths before Gin routing while preserving the registered middleware chain.
+	httpHandler := middleware2.GatewayPathAlias(router)
 	server := &http.Server{
 		Addr:           cfg.Server.Address(),
 		Handler:        httpHandler,

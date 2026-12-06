@@ -30,7 +30,7 @@ func (s *GatewayService) ProbeAPIKeyGroup(ctx context.Context, group *Group, mod
 		}
 	} else {
 		var err error
-		platform, forced, err = s.resolvePlatform(ctx, &group.ID, group, model)
+		ctx, platform, forced, err = s.resolvePlatform(ctx, &group.ID, group, model)
 		if err != nil {
 			return APIKeyGroupAvailability{}, nil
 		}

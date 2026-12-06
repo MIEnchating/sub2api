@@ -103,6 +103,85 @@ var migrationChecksumCompatibilityRules = map[string]migrationChecksumCompatibil
 	"218_group_audio_voice_pricing.sql":              newMigrationChecksumCompatibilityRule("40ee9f3a2af0e0a5e99dabc878fd0fe98be1011f26bcfcefcac7197f7081f0e7", "c2a5e5b4ffd6968ad1c10593289fbc11192cdea19fec3ed9bce3a84eff9a8351"),
 }
 
+// Known renames from this fork history, pinned to both old journal checksum
+// and current file bytes. Only equivalent SQL can substitute the current row.
+type renamedMigration struct {
+	// Additional non-equivalent historical versions are recognized but never
+	// substitute for the canonical forward migration.
+	additionalHistory map[string]string
+	equivalent        bool
+	previousName      string
+	fileChecksum      string
+	checksum          string
+}
+
+var renamedMigrations = map[string]renamedMigration{
+	"421_ollama_cloud_channel_monitor_provider.sql":         {previousName: "243_ollama_cloud_channel_monitor_provider.sql", fileChecksum: "71bbc7247112b678a35bfd10b21cbbe8f1e28bfd5053ebe9d723f268fc312a9e", checksum: "6d5c11e66f256cda8bd9faa0ae57cf30f06f62beb9341490a54e81e93c81cf5c", equivalent: true},
+	"422_oauth_initial_proxy_fence.sql":                     {previousName: "406_oauth_initial_proxy_fence.sql", fileChecksum: "26a8a4bb19f2066e8ca372ef530055d80d7378fc5a846d8d7ffb959491aaab90", checksum: "b027621b40237875921bb47f0eceec3c051ea60478c151199df5a78335c03dab", equivalent: true},
+	"423_oauth_initial_proxy_reservations.sql":              {previousName: "407_oauth_initial_proxy_reservations.sql", fileChecksum: "eba6f4ebf0f5ba8afce89128d34974fbd194207594276a3732858e630793cad5", checksum: "67bc75a5d1cab580dab8542fafb8186948d33c3ed1d7625ad87e0de8748b1a5c", equivalent: true},
+	"424_oauth_initial_proxy_daily_usage.sql":               {previousName: "408_oauth_initial_proxy_daily_usage.sql", fileChecksum: "36c9deb495ea5c998eae695d96a88c04d36e6009886586f434892197be6c1699", checksum: "99081e9f41e0e4a1657f1231cdfbceb7a047c67ffb45055a0cc9958e6a3c7c26", equivalent: true},
+	"425_reconcile_qq_provider_type.sql":                    {additionalHistory: map[string]string{"239_add_qq_provider_type.sql": "68819d3176f209ea4fbe26232eb964dcce58849a6cf6da9e4144dbebe2f79938"}, previousName: "409_reconcile_qq_provider_type.sql", fileChecksum: "89e43da337488f11fafa1490c132d0de3191712b8fe83be768d3c1defe8326b6", checksum: "c30b710ff96726dabf430b23377d566ca47df5302b408075f673654f4a7d78c8", equivalent: true},
+	"426_upstream_cost_guard_scan.sql":                      {previousName: "409_upstream_cost_guard_scan.sql", fileChecksum: "7b43d9077a7fd34cb8c8969c4a55102478cc051ffed41791cdecd5989d9a9996", checksum: "8f008d0869403f7116c515af0ca200e88c9f230339ba5434c7c84db7e1f64eca", equivalent: true},
+	"427_group_forced_tier_oauth_only.sql":                  {additionalHistory: map[string]string{"406_group_forced_tier_oauth_only.sql": "9b4266a3a8637ed3de7d5f907804d690cc1629c634420e917cd5d881dcc8a210"}, previousName: "406_group_ultrafast_oauth_only.sql", fileChecksum: "dde281736d586269f63bf00448a1adc207791d5cf65035abe368baa0fcf91ec7", checksum: "fc580d198625cdfbc19a1a2051167f4738c0c41b59be4d78ed2c45c454d450a8", equivalent: false}, // 7798c558a
+	"414_free_service_tier_statistics.sql":                  {additionalHistory: map[string]string{"402_free_service_tier_statistics.sql": "efa1463a15bea28a410e87ab0c635f3a355c7cc9dcc5d23bfda3f96181d948f5"}, previousName: "402_profit_standard_tier_cost.sql", fileChecksum: "aa2e3c00ce7d66419226eac4ee1eeb6462341cd610186b0b4bc7a6bdd2458990", checksum: "509f714c90341830fc5ae3869ed2b92cb72b61302ed20d965dc4586335b12bfe", equivalent: false},  // 77ac393fd
+	"395_account_usage_unit_rate_cost.sql":                  {previousName: "394_account_usage_unit_rate_cost.sql", fileChecksum: "2470e626fd152c7d14ed22dc0e23bfa375504dcefd876454ea87eef15a247f9e", checksum: "6cab8bcc3cef8bfe3601a9119c2b32c09e557206a4869020ca43c9a05267794d", equivalent: true},                                                                                                                                                  // 386252689
+	"394_domestic_route_probe.sql":                          {previousName: "393_domestic_route_probe.sql", fileChecksum: "f50ad5bb39d9114f8c50f612594b40cc219fd88c7ed25486d5ae6aef551a21f9", checksum: "b5ced545721f5441afc78497350ca131de051da28b976cb3bfeaad52faf8537d", equivalent: true},                                                                                                                                                          // 8010420f9
+	"392_usage_procurement_cost_snapshot.sql":               {previousName: "391_usage_procurement_cost_snapshot.sql", fileChecksum: "896d73184405fde76e9dfb51573bf300a7f98309e63d1998f6c6550c3cbac786", checksum: "862c410933a428fc96d6feb2b816cfb0e38a89e7479ce1c09cfb1eedc08c875c", equivalent: true},                                                                                                                                               // fb1ad20df
+	"391_oauth_429_observation_fences.sql":                  {previousName: "390_oauth_429_observation_fences.sql", fileChecksum: "a0a112c83f0f2df3e9305b818b364dc254e8e293ba47f304868c6adfeae4370c", checksum: "abce30669d3f9a87538331d712fef1e4d8c898461af5812c986d73e203369de4", equivalent: false},                                                                                                                                                 // 073284091
+	"331_balance_forecast.sql":                              {previousName: "327_balance_forecast.sql", fileChecksum: "c4788b66a511e77d09064121a178020baa2d6e05e3a57d8aaa2d00ec11adc2c0", checksum: "7ad51d24c1e147378615b4088ad5bdca091101c058be1fd8f549cee348776f0d", equivalent: true},                                                                                                                                                              // c68a87e6f
+	"312_upstream_channel_entities.sql":                     {previousName: "313_upstream_channel_entities.sql", fileChecksum: "aa720cdd57b42af7f55be55cd78354b2f6babab36dca2bcbb3a27bd5b9749b59", checksum: "d49e8ef92eccb92a6a4f587a65118a0c9600e4edb1028ff711fad5b0c0cfc130", equivalent: false},                                                                                                                                                    // a1c056a8f
+	"242_drop_platform_check_constraints.sql":               {previousName: "270_drop_platform_check_constraints.sql", fileChecksum: "89b9ca37806f5725fd01cd3b45d006c119d34820e29e1b8a90c0a8ba461db5bb", checksum: "a7725f31f637208d200e0f37d5270e9f263743d99fa9e4f1bb9a7387e8be5a61", equivalent: true},                                                                                                                                               // 30dc573f3
+	"247_account_quality_ops.sql":                           {previousName: "245_account_quality_ops.sql", fileChecksum: "26deb0aad7269400764cad434d42e73438ea88162e934ce4f441307bf3a1f6ab", checksum: "ab15bf8962ce1e2e885e5b0497c40451cb7ac1bdf1d16831df41944f143d07fb", equivalent: true},                                                                                                                                                           // d05eb06e9
+	"237_add_minimax_platform.sql":                          {previousName: "235_add_minimax_platform.sql", fileChecksum: "9bf4623f1f82f7b18f8ebc25f7205be6eebd5ed221e4c4be94b531131e479b64", checksum: "f4c73d2dbce114ca7ade1aac51998c3465490f4f3c9b3e868e53590f3fa8601b", equivalent: true},                                                                                                                                                          // 3495635a5
+	"188_allow_live_usage_request_type.sql":                 {previousName: "186_allow_live_usage_request_type.sql", fileChecksum: "560621f05d6eac1aac605d9b096a24de62c8fe000f6778184fa4c1e8dfeffddd", checksum: "0233dba07a75bd9c740402a64e3af75c2a3884dfc8c4b63145df115e716fd35e", equivalent: true},                                                                                                                                                 // 7acc13a29
+	"189_add_group_allow_live.sql":                          {previousName: "187_add_group_allow_live.sql", fileChecksum: "1544ee2544101619e3cc08f9246f5d524122f807f164cff6c1081c17c8880e2c", checksum: "51172b10c160e7f560346dbaf736dc8e92feb793cd00169f5fb876c399460862", equivalent: true},                                                                                                                                                          // 7acc13a29
+	"152_scheduler_outbox_dedup_key.sql":                    {previousName: "151_scheduler_outbox_dedup_key.sql", fileChecksum: "7a64fd2907f880615eaaf0270ce4634c8c199d2b98985f6b7d9b70550ec21724", checksum: "1a5a86bc3c986483ab286bd617ca69f1e80547bf7d7a7122fdbcded0fd7f68dd", equivalent: true},                                                                                                                                                    // 1fdbe52f9
+	"153_scheduler_outbox_pending_dedup_key_index_notx.sql": {previousName: "152_scheduler_outbox_pending_dedup_key_index_notx.sql", fileChecksum: "a1a524b1a1ab1cdc12a7f8400b9dba8cc983e07a2b6cccec27b5d1a272133796", checksum: "531f5c5c7f91d08d9881e1a5b9a275a090ee9924a731d1c4113df3f19454117e", equivalent: true},                                                                                                                                 // 1fdbe52f9
+	"092_payment_orders.sql":                                {previousName: "090_payment_orders.sql", fileChecksum: "f4fa67bd0b246eb04b70ec23d2bcf5d1fc16f546c030a0df66fc2a6f3276f317", checksum: "798710c7f324021cbc913fe7edf0cde786c6832c89c16b66b55691ab09d8fb24", equivalent: true},                                                                                                                                                                // e1547d783
+	"093_payment_audit_logs.sql":                            {previousName: "091_payment_audit_logs.sql", fileChecksum: "fefa3b74154e5a26784e30ec4a738474fc217edd0e48a97e03914146b40f7f8a", checksum: "f1817214462dbca5f8a101728cba5c9c141da167ab25b1d582eb7d725aa6f9c3", equivalent: true},                                                                                                                                                            // e1547d783
+	"094_removed_payment_channels.sql":                      {previousName: "092_removed_payment_channels.sql", fileChecksum: "513c2ca43b4f050fa87b67b333feb9ee0ed5d736467e0f46b3fc34886ff7e1a9", checksum: "8655cbb69835beac545e4b98d17498f1b1215fcd14f9c7e6b80f789ea8515db1", equivalent: true},                                                                                                                                                      // e1547d783
+	"095_subscription_plans.sql":                            {previousName: "093_subscription_plans.sql", fileChecksum: "04121da82dd1f943c9414ec97921dc1b7217da7717bd0582c4647f77ae4cc34e", checksum: "b81539b3bc5d4585d2e854329c60b23d020744db8c9bf6392dc43550a2924f24", equivalent: true},                                                                                                                                                            // e1547d783
+	"096_payment_provider_instances.sql":                    {previousName: "094_payment_provider_instances.sql", fileChecksum: "680c46cd2b1917e985823bc433b7c053910b164f41ee764aceef433fe2830191", checksum: "bbbeb7105344ff93a717054dc3d2cfbadf21f8a17034f232e3cf68a523cd3543", equivalent: true},                                                                                                                                                    // e1547d783
+	"098_migrate_purchase_subscription_to_custom_menu.sql":  {previousName: "096_migrate_purchase_subscription_to_custom_menu.sql", fileChecksum: "192dde1129d0205619e6997f416b5a7141917107677d44ef8601efefa4372f11", checksum: "da103effd6affebe41a27af457983eadf0e610d73294984e223dbba68ffdbd04", equivalent: true},                                                                                                                                  // e1547d783
+	"100_remove_easypay_from_enabled_payment_types.sql":     {previousName: "098_remove_easypay_from_enabled_payment_types.sql", fileChecksum: "ccbc6f34dddd025e0eba3e17dd72d37a52bac6ba8b550fff0b59a229e4290bee", checksum: "9d8fb482beab73a952d689def49670be834788d53b5bb274dd33ad70f128d8d7", equivalent: true},                                                                                                                                     // e1547d783
+	"101_add_payment_mode.sql":                              {previousName: "099_add_payment_mode.sql", fileChecksum: "acc645d43ca517904364e627244128a4124e50dd17b1ec092ab29c0b9e57333f", checksum: "3f7ff2671954f5af21dda2bf499bd12eb6a1214b80c065a89927a85d72ca4426", equivalent: true},                                                                                                                                                              // e1547d783
+	"102_add_out_trade_no_to_payment_orders.sql":            {previousName: "100_add_out_trade_no_to_payment_orders.sql", fileChecksum: "6624aa0b8ad4cb23c89007d969482e6e94fc327390b6889018e01b0d6d2880e3", checksum: "1197c42b7f80e50f3c3b8eaf0cd9ec297d3c1e3cb54596f2d09e038ec2514465", equivalent: true},                                                                                                                                            // e1547d783
+	"042b_add_ops_system_metrics_switch_count.sql":          {previousName: "042_add_ops_system_metrics_switch_count.sql", fileChecksum: "d04d174f348f00da238da0de653fee4b41c2c0b4cc4d33789b37746a23275710", checksum: "ee5428fb36a497799cb92ceffbbdc8e257a6e0c27aaae072152cac9bbc4d7dd8", equivalent: true},                                                                                                                                           // 0170d19fa
+	"043b_add_group_invalid_request_fallback.sql":           {previousName: "043_add_group_invalid_request_fallback.sql", fileChecksum: "9f196fa7c92f03ae9c98e8e2f20791bf7c955b118df9c3175fcdb960d1b0951b", checksum: "7667812b71f86bb010afd0807c709c2415ca585d08995967982def2b35b46b9d", equivalent: true},                                                                                                                                            // 0170d19fa
+	"044b_add_group_mcp_xml_inject.sql":                     {previousName: "044_add_group_mcp_xml_inject.sql", fileChecksum: "8969af294cc9fc76d4e8295d81b4d580a2bae76cb0f29ffc6d52cb37960f45ee", checksum: "944e8ed8950dc9c2cf95ee62bcf342ea2e15a771895b43da87efec85db921c31", equivalent: true},                                                                                                                                                      // 0170d19fa
+	"033_ops_monitoring_vnext.sql":                          {previousName: "030_ops_monitoring_vnext.sql", fileChecksum: "d268069183ad83d28de52ff05c357fa04ad473252d0d63f49f7e4486d57c70fb", checksum: "accf363544d187aecad4f1c68fe34118f86d1a931465e66490c530d3f3f1106d", equivalent: true},                                                                                                                                                          // 13ae0ce7b
+	"024_add_gemini_tier_id.sql":                            {previousName: "017_add_gemini_tier_id.sql", fileChecksum: "bcf6e0023649eb6d693a78744eb9b8016704f713488c23f27d4caeb3e6a6d4d0", checksum: "f05d07557ab8a33379ab3b374cde6bb7f0df363824914de59a613a875f1ca097", equivalent: false},                                                                                                                                                           // 48764e15a
+}
+
+func (r renamedMigration) checkHistory(name, recordedChecksum string) error {
+	if recordedChecksum != r.checksum {
+		return fmt.Errorf("migration %s checksum mismatch for previous name %s (db=%s expected=%s)",
+			name, r.previousName, recordedChecksum, r.checksum)
+	}
+	return nil
+}
+
+// readMigrationSQL preserves the journal's TrimSpace checksum convention.
+// A known rename must still match its original SQL, even if the new file
+// was accidentally left empty or the database has no record yet.
+func readMigrationSQL(fsys fs.FS, name string) (content, checksum string, err error) {
+	data, err := fs.ReadFile(fsys, name)
+	if err != nil {
+		return "", "", fmt.Errorf("read migration %s: %w", name, err)
+	}
+	content = strings.TrimSpace(string(data))
+	sum := sha256.Sum256([]byte(content))
+	checksum = hex.EncodeToString(sum[:])
+	if rename, known := renamedMigrations[name]; known {
+		fileSum := sha256.Sum256(data)
+		fileChecksum := hex.EncodeToString(fileSum[:])
+		if fileChecksum != rename.fileChecksum {
+			return "", "", fmt.Errorf("migration %s checksum mismatch for renamed file (file=%s expected=%s)", name, fileChecksum, rename.fileChecksum)
+		}
+	}
+	return content, checksum, nil
+}
+
 // ApplyMigrations 将嵌入的 SQL 迁移文件应用到指定的数据库。
 //
 // 该函数可以在每次应用启动时安全调用：
@@ -121,6 +200,116 @@ func ApplyMigrations(ctx context.Context, db *sql.DB) error {
 		return errors.New("nil sql db")
 	}
 	return applyMigrationsFS(ctx, db, migrations.FS)
+}
+
+// CheckMigrations performs a read-only comparison between the embedded
+// migration set and schema_migrations. Unknown history fails closed; only
+// checksum-verified renames and the existing checksum allowlist are accepted.
+func CheckMigrations(ctx context.Context, db *sql.DB) error {
+	if db == nil {
+		return errors.New("nil sql db")
+	}
+	return checkMigrationsFS(ctx, db, migrations.FS)
+}
+
+func checkMigrationsFS(ctx context.Context, db *sql.DB, fsys fs.FS) error {
+	if db == nil {
+		return errors.New("nil sql db")
+	}
+
+	// PostgreSQL enforces read-only even if a future code change accidentally
+	// attempts DDL, seeding, Atlas alignment, or history repair here.
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return fmt.Errorf("begin read-only migration check: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	var locked bool
+	if err := tx.QueryRowContext(ctx, "SELECT pg_try_advisory_xact_lock_shared($1)", migrationsAdvisoryLockID).Scan(&locked); err != nil {
+		return fmt.Errorf("check migration lock: %w", err)
+	}
+	if !locked {
+		return errors.New("database migration is in progress; retry validation after the migrator exits")
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT filename, checksum FROM schema_migrations")
+	if err != nil {
+		return fmt.Errorf("read schema_migrations (run migrations before starting in validate mode): %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	applied := make(map[string]string)
+	for rows.Next() {
+		var name, checksum string
+		if err := rows.Scan(&name, &checksum); err != nil {
+			return fmt.Errorf("scan schema_migrations: %w", err)
+		}
+		applied[name] = checksum
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate schema_migrations: %w", err)
+	}
+
+	files, err := fs.Glob(fsys, "*.sql")
+	if err != nil {
+		return fmt.Errorf("list migrations: %w", err)
+	}
+	sort.Strings(files)
+
+	var pending []string
+	recognized := make(map[string]bool)
+	for _, name := range files {
+		content, fileChecksum, err := readMigrationSQL(fsys, name)
+		if err != nil {
+			return err
+		}
+		if content == "" {
+			continue
+		}
+		recognized[name] = true
+		previousFound := false
+		if rename, known := renamedMigrations[name]; known {
+			for oldName, oldChecksum := range rename.additionalHistory {
+				if recorded, found := applied[oldName]; found {
+					if recorded != oldChecksum {
+						return fmt.Errorf("migration %s checksum mismatch for previous name %s (db=%s expected=%s)", name, oldName, recorded, oldChecksum)
+					}
+					recognized[oldName] = true
+				}
+			}
+			if previous, found := applied[rename.previousName]; found {
+				if err := rename.checkHistory(name, previous); err != nil {
+					return err
+				}
+				recognized[rename.previousName] = true
+				previousFound = rename.equivalent
+			}
+		}
+		dbChecksum, ok := applied[name]
+		if !ok {
+			if !previousFound {
+				pending = append(pending, name)
+			}
+			continue
+		}
+		if dbChecksum != fileChecksum && !isMigrationChecksumCompatible(name, dbChecksum, fileChecksum) {
+			return fmt.Errorf("migration %s checksum mismatch (db=%s file=%s)", name, dbChecksum, fileChecksum)
+		}
+	}
+	var unknown []string
+	for name := range applied {
+		if !recognized[name] {
+			unknown = append(unknown, name)
+		}
+	}
+	sort.Strings(unknown)
+	if len(unknown) > 0 {
+		return fmt.Errorf("database has unknown applied migration(s): %s; use the matching binary or review migration history", strings.Join(unknown, ", "))
+	}
+	if len(pending) > 0 {
+		return fmt.Errorf("database has %d pending migration(s): %s; run -migrate-only first", len(pending), strings.Join(pending, ", "))
+	}
+
+	return nil
 }
 
 // applyMigrationsFS 是迁移执行的核心实现。

@@ -13,7 +13,7 @@ import moderationUsers from './moderationUsers'
 import groupCacheTest from './groupCacheTest'
 import requestCapture from './requestCapture'
 import safetyPromptAudit from './safetyPromptAudit'
-export default {
+const messages = {
   ...astraGateway,
   ...harvestFlow,
   ...overview,
@@ -30,3 +30,6 @@ export default {
   ...requestCapture,
   ...safetyPromptAudit,
 }
+
+import siteTheme from '@/components/admin/theme/siteTheme.en'
+export default {...messages,settings:{...messages.settings,siteTheme}}

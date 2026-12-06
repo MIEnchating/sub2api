@@ -92,7 +92,7 @@ func TestAccountReadableSnapshot_DenylistTripwire(t *testing.T) {
 	// = relational graphs with back-references that would cycle under encoding/json.
 	stripped := map[string]struct{}{
 		"Credentials": {}, "Proxies": {}, "ProxyPoolChanged": {}, "ProxyRetirementReviewed": {}, "SelectedProxyID": {}, "StatusChanged": {}, "UpstreamBillingRateLimitChanged": {},
-		"Groups": {}, "AccountGroups": {}, "InitialQualityPlan": {}, "InitialAdmissionPlan": {}, "InitialAPIKeyDisposition": {},
+		"Groups": {}, "AccountGroups": {}, "InitialProxyIDs": {}, "InitialQualityPlan": {}, "InitialAdmissionPlan": {}, "InitialAPIKeyDisposition": {},
 	}
 	// Fields intentionally exposed as readable metadata (incl. Extra and Proxy —
 	// the proxy password is already handed out via ResolveOutboundIdentity's URL).
@@ -130,6 +130,7 @@ func TestAccountReadableSnapshot_DenylistTripwire(t *testing.T) {
 		Proxy:                    &Proxy{Host: "host", Port: 1, Username: "user", Password: "pw-released"},
 		Proxies:                  []*Proxy{{Host: "unused", Port: 2, Password: "LEAK-POOL-PASSWORD"}},
 		ProxyIDs:                 []int64{10, 11},
+		InitialProxyIDs:          []int64{73, 74},
 		PerformancePaused:        true,
 		InitialAPIKeyDisposition: &OAuthAPIKeyDispositionConfig{AccountIDs: []int64{71}},
 		InitialQualityPlan:       &ScheduledTestPlan{PelicanConfig: &PelicanTestConfig{Prompt: "PRIVATE-INITIAL-QUALITY-PROMPT"}},
@@ -145,6 +146,16 @@ func TestAccountReadableSnapshot_DenylistTripwire(t *testing.T) {
 	require.NoError(t, json.Unmarshal(snap, &m))
 	assert.NotContains(t, string(snap), "LEAK-REFRESH", "raw Credentials must never appear in metadata")
 	assert.NotContains(t, string(snap), "LEAK-POOL-PASSWORD", "unused proxy pool credentials must never appear in metadata")
+	assert.NotContains(t, string(snap), "private-ticket-state")
+	assert.NotContains(t, m, "InitialProxyIDs")
+	require.Equal(t, []int64{73, 74}, acct.InitialProxyIDs, "snapshot must not mutate creation-only proxy pool")
+	assert.NotContains(t, m, "InitialAPIKeyDisposition")
+	require.Equal(t, []int64{71}, acct.InitialAPIKeyDisposition.AccountIDs, "snapshot must not mutate creation-only policy")
+	assert.NotContains(t, m, "InitialQualityPlan")
+	assert.NotContains(t, string(snap), "PRIVATE-INITIAL-QUALITY-PROMPT")
+	require.NotNil(t, acct.InitialQualityPlan, "snapshot must not mutate creation-only policy")
+	assert.Equal(t, "PRIVATE-INITIAL-QUALITY-PROMPT", acct.InitialQualityPlan.PelicanConfig.Prompt)
+	assert.Contains(t, acct.Extra, "codex_turn_ticket:gpt-6-astra", "redaction must not mutate the source account")
 	assert.Contains(t, string(snap), "extra-released", "Extra is intentionally released")
 	assert.Contains(t, string(snap), "pw-released", "proxy is intentionally released (already exposed via 打票)")
 	assert.Equal(t, []any{float64(10), float64(11)}, m["ProxyIDs"])

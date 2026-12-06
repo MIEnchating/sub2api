@@ -41,7 +41,7 @@ func (a *Account) IsExcelBPSIgnoreEncryptedContentEnabled() bool {
 }
 
 func (a *Account) IsExcelBPSMihomoEnabled() bool {
-	if !a.IsExcelBPSEnabled() {
+	if !a.IsExcelBPSEnabled() || a.RequireInitialProxy() {
 		return false
 	}
 	enabled, _ := a.Extra["openai_excel_bps_mihomo"].(bool)

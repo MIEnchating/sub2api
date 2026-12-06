@@ -1,5 +1,5 @@
 <template>
-  <div class="bg-gray-50 dark:bg-dark-950" :class="contained ? 'app-layout-contained h-dvh overflow-hidden' : 'min-h-screen'">
+  <div class="bg-gray-50 dark:bg-dark-950" :class="[{ 'customer-layout': !isAdmin }, contained ? 'app-layout-contained h-dvh overflow-hidden' : 'min-h-screen']">
     <!-- Background Decoration -->
     <div class="pointer-events-none fixed inset-0 bg-mesh-gradient"></div>
 
@@ -8,7 +8,7 @@
 
     <!-- Main Content Area -->
     <div
-      class="relative transition-all duration-300"
+      class="app-content relative transition-all duration-300"
       :class="[sidebarCollapsed ? 'lg:ml-[72px]' : 'lg:ml-64', contained ? 'flex h-full min-h-0 flex-col' : 'min-h-screen']"
     >
       <!-- Header -->
@@ -24,6 +24,7 @@
 
 <script setup lang="ts">
 import '@/styles/onboarding.css'
+import '@/styles/customer-mobile.css'
 import { computed, onMounted } from 'vue'
 import { useAppStore } from '@/stores'
 import { useAuthStore } from '@/stores/auth'

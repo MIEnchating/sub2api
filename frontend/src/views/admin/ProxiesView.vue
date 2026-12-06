@@ -237,6 +237,10 @@
             </span>
           </template>
 
+          <template #cell-oauth_usage_today="{ row }">
+            <span class="text-sm tabular-nums" :title="t('autoConfig.staticProxy.todayHint')" :data-testid="'oauth-usage-' + row.id">{{ row.oauth_usage_today ?? '—' }}</span>
+          </template>
+
           <template #cell-latency="{ row }">
             <div class="flex flex-col gap-1">
               <StatusBadge
@@ -1011,6 +1015,7 @@ const columns = computed<Column[]>(() => [
   { key: 'auth', label: t('admin.proxies.columns.auth'), sortable: false },
   { key: 'location', label: t('admin.proxies.columns.location'), sortable: false },
   { key: 'account_count', label: t('admin.proxies.columns.accounts'), sortable: true },
+  { key: 'oauth_usage_today', label: t('autoConfig.staticProxy.todayCount'), sortable: false },
   { key: 'latency', label: t('admin.proxies.columns.latency'), sortable: false },
   { key: 'expiry', label: t('admin.proxies.columns.expiry'), sortable: true },
   { key: 'created_at', label: t('admin.proxies.columns.createdAt'), sortable: true },

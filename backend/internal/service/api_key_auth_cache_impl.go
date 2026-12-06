@@ -13,7 +13,7 @@ import (
 	"github.com/dgraph-io/ristretto"
 )
 
-const apiKeyAuthSnapshotVersion = 37 // Merged group policy and API-key fields.
+const apiKeyAuthSnapshotVersion = 38 // Combined forced-tier, OAuth scopes and fallback policy.
 
 // Local-only generation wrapper. Old entries remain bounded by existing TTL
 // and capacity, but cannot authorize after a subscription recovery checkpoint.
@@ -418,6 +418,8 @@ func apiKeyAuthGroupSnapshotFromGroup(group *Group) *APIKeyAuthGroupSnapshot {
 		ForceOpenAIFast:                 group.ForceOpenAIFast,
 		ForceOpenAIServiceTier:          group.ForceOpenAIServiceTier,
 		ForceOpenAIUltrafast:            group.ForceOpenAIUltrafast,
+		ForceOpenAIFastOAuthOnly:        group.ForceOpenAIFastOAuthOnly,
+		ForceOpenAIUltrafastOAuthOnly:   group.ForceOpenAIUltrafastOAuthOnly,
 		FreeOpenAIFast:                  group.FreeOpenAIFast,
 		FreeOpenAIUltrafast:             group.FreeOpenAIUltrafast,
 		RequireOAuthOnly:                group.RequireOAuthOnly,
@@ -497,6 +499,8 @@ func apiKeyAuthGroupFromSnapshot(snapshot *APIKeyAuthGroupSnapshot) *Group {
 		ForceOpenAIFast:                 snapshot.ForceOpenAIFast,
 		ForceOpenAIServiceTier:          snapshot.ForceOpenAIServiceTier,
 		ForceOpenAIUltrafast:            snapshot.ForceOpenAIUltrafast,
+		ForceOpenAIFastOAuthOnly:        snapshot.ForceOpenAIFastOAuthOnly,
+		ForceOpenAIUltrafastOAuthOnly:   snapshot.ForceOpenAIUltrafastOAuthOnly,
 		FreeOpenAIFast:                  snapshot.FreeOpenAIFast,
 		FreeOpenAIUltrafast:             snapshot.FreeOpenAIUltrafast,
 		RequireOAuthOnly:                snapshot.RequireOAuthOnly,

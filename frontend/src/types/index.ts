@@ -35,7 +35,7 @@ export interface NotifyEmailEntry {
 
 // ==================== User & Auth Types ====================
 
-export type UserAuthProvider = 'email' | 'linuxdo' | 'oidc' | 'wechat' | 'github' | 'google' | 'dingtalk'
+export type UserAuthProvider = 'email' | 'linuxdo' | 'oidc' | 'wechat' | 'github' | 'google' | 'dingtalk' | 'qq'
 
 export interface UserAuthBindingStatus {
   bound?: boolean
@@ -85,6 +85,7 @@ export interface User {
   linuxdo_bound?: boolean
   oidc_bound?: boolean
   wechat_bound?: boolean
+  qq_bound?: boolean
   role: 'admin' | 'user' | 'observer' // User role for authorization
   balance: number // User balance for API usage
   frozen_balance?: number // Historical held balance retained for account reconciliation
@@ -103,7 +104,21 @@ export interface User {
   deleted_at?: string | null
 }
 
+export interface UserDisplayMetric {
+  value: number | null
+  sampled_at: string | null
+  stale: boolean
+}
+export interface UserDisplaySnapshot {
+  concurrency: UserDisplayMetric
+  rpm: UserDisplayMetric
+  refreshing: boolean
+}
+
 export interface AdminUser extends User {
+  live_usage?: UserDisplaySnapshot
+
+  auto_credit_outstanding?: string
   // 管理员备注（普通用户接口不返回）
   notes: string
   last_used_at?: string | null
@@ -215,6 +230,11 @@ export interface LoginAgreementDocument {
 }
 
 export interface PublicSettings {
+  theme_primary?: string
+  theme_neutral?: string
+  theme_radius?: number
+  theme_font?: string
+  theme_default_mode?: string
   excel_bps_enabled?: boolean
   openai_codex_ticket_enabled?: boolean
   gpt_direct_enabled?: boolean
@@ -259,6 +279,7 @@ export interface PublicSettings {
   custom_endpoints: CustomEndpoint[]
   linuxdo_oauth_enabled: boolean
   dingtalk_oauth_enabled?: boolean
+  qq_oauth_enabled?: boolean
   wechat_oauth_enabled: boolean
   wechat_oauth_open_enabled?: boolean
   wechat_oauth_mp_enabled?: boolean
@@ -677,6 +698,8 @@ export interface AdminGroup extends Group {
   i18n?: GroupI18n
   force_openai_fast: boolean
   force_openai_service_tier?: GroupOpenAIServiceTier
+  force_openai_fast_oauth_only?: boolean
+  force_openai_ultrafast_oauth_only?: boolean
   force_openai_ultrafast: boolean
   free_openai_fast: boolean
   free_openai_ultrafast: boolean
@@ -748,7 +771,7 @@ export type CompositeRouteEndpoint =
   | 'images'
   | 'gemini'
 
-export type CompositeRouteSource = 'route' | 'detector' | string
+export type CompositeRouteSource = 'route' | 'account_model' | 'account_pool' | 'detector' | string
 
 export interface CompositeModelRoute {
   id: number
@@ -788,6 +811,7 @@ export interface CompositeRouteDecision {
   public_model: string
   target_platform: Exclude<GroupPlatform, 'composite'> | ''
   upstream_model: string
+  candidate_platforms?: Array<Exclude<GroupPlatform, 'composite'>>
   endpoint: CompositeRouteEndpoint
   route?: CompositeModelRoute
   reason?: string
@@ -894,6 +918,8 @@ export interface CreateGroupRequest {
   long_context_pricing_enabled?: boolean
   force_openai_fast?: boolean
   force_openai_service_tier?: GroupOpenAIServiceTier
+  force_openai_fast_oauth_only?: boolean
+  force_openai_ultrafast_oauth_only?: boolean
   force_openai_ultrafast?: boolean
   free_openai_fast?: boolean
   free_openai_ultrafast?: boolean
@@ -971,6 +997,8 @@ export interface UpdateGroupRequest {
   long_context_pricing_enabled?: boolean
   force_openai_fast?: boolean
   force_openai_service_tier?: GroupOpenAIServiceTier
+  force_openai_fast_oauth_only?: boolean
+  force_openai_ultrafast_oauth_only?: boolean
   force_openai_ultrafast?: boolean
   free_openai_fast?: boolean
   free_openai_ultrafast?: boolean
@@ -1035,7 +1063,7 @@ export interface UpdateGroupRequest {
 // ==================== Account & Proxy Types ====================
 
 /** 前端内置专属界面（图标、配色、表单等）的平台。 */
-export type KnownAccountPlatform = 'anthropic' | 'openai' | 'gemini' | 'antigravity' | 'grok' | 'kimi' | 'zhipu' | 'deepseek' | 'minimax' | 'opencode_go' | 'typesafe' | 'command_code' | 'cline' | 'mistral'
+export type KnownAccountPlatform = 'anthropic' | 'openai' | 'gemini' | 'antigravity' | 'grok' | 'kimi' | 'zhipu' | 'deepseek' | 'minimax' | 'opencode_go' | 'typesafe' | 'command_code' | 'cline' | 'mistral' | 'ollama_cloud'
 /**
  * 账号平台：内置平台，或后端平台清单中新登记的平台（任意字符串）。
  * `string & {}` 保留内置平台的字面量补全。
@@ -1058,6 +1086,7 @@ export interface ClaudeModel {
 export interface Proxy {
   managed_ipv6?: string
   managed_ipv6_state?: 'reserved' | 'bound' | 'retiring'
+  initial_static_eligible?: boolean
   id: number
   name: string
   protocol: ProxyProtocol
@@ -1067,6 +1096,7 @@ export interface Proxy {
   username: string | null
   password?: string | null
   status: 'active' | 'inactive' | 'expired'
+  oauth_usage_today?: number // Automatic OAuth IP selections today (Asia/Shanghai)
   account_count?: number // Number of accounts using this proxy
   latency_ms?: number
   latency_status?: 'success' | 'failed'
@@ -1387,6 +1417,12 @@ export interface OllamaCloudUsageSnapshot {
 export interface OllamaCloudUsageState {
   account_id: number
   eligible: boolean
+  /** eligible=false 的原因码（后端 EligibleReason，"" 缺省表示合格）。 */
+  eligible_reason?: 'platform_not_eligible' | 'wrong_account_type' | 'unsupported_base_url'
+  /** 双额度模式：legacy=5h/7d 滚动窗口，credits=月度美元信用池；非 ollama_cloud 平台缺省。 */
+  mode?: 'ollama_legacy' | 'ollama_credits'
+  /** credits 模式的月度信用池（USD，credentials.monthly_credit_usd）；未录入时缺省。 */
+  monthly_credit_usd?: number
   configured: boolean
   auto_refresh_enabled: boolean
   encryption_key_configured: boolean
@@ -1562,6 +1598,7 @@ export interface Account {
   // Extra fields including Codex usage, OpenAI compact capability, and model-level rate limits.
   extra?: (CodexUsageSnapshot & OpenAICompactState & {
     openai_import_tibo?: { verdict: 'healthy' | 'degraded' | 'unknown'; model: string; checked_at: string }
+    model_whitelist_auto_sync?: { enabled: boolean }
     model_rate_limits?: Record<string, { rate_limited_at: string; rate_limit_reset_at: string }>
     antigravity_credits_overages?: Record<string, { activated_at: string; active_until: string }>
     upstream_billing_provider?: 'new_api'
@@ -2674,6 +2711,7 @@ export interface UserErrorRequest {
 }
 
 export interface UserErrorRequestDetail extends UserErrorRequest {
+  request_id?: string
   reset_reason?: string
   error_body: string
   upstream_status_code?: number

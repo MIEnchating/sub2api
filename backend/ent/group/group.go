@@ -138,6 +138,10 @@ const (
 	FieldForceOpenaiServiceTier = "force_openai_service_tier"
 	// FieldForceOpenaiUltrafast holds the string denoting the force_openai_ultrafast field in the database.
 	FieldForceOpenaiUltrafast = "force_openai_ultrafast"
+	// FieldForceOpenaiFastOauthOnly holds the string denoting the force_openai_fast_oauth_only field in the database.
+	FieldForceOpenaiFastOauthOnly = "force_openai_fast_oauth_only"
+	// FieldForceOpenaiUltrafastOauthOnly holds the string denoting the force_openai_ultrafast_oauth_only field in the database.
+	FieldForceOpenaiUltrafastOauthOnly = "force_openai_ultrafast_oauth_only"
 	// FieldFreeOpenaiFast holds the string denoting the free_openai_fast field in the database.
 	FieldFreeOpenaiFast = "free_openai_fast"
 	// FieldFreeOpenaiUltrafast holds the string denoting the free_openai_ultrafast field in the database.
@@ -315,6 +319,8 @@ var Columns = []string{
 	FieldForceOpenaiFast,
 	FieldForceOpenaiServiceTier,
 	FieldForceOpenaiUltrafast,
+	FieldForceOpenaiFastOauthOnly,
+	FieldForceOpenaiUltrafastOauthOnly,
 	FieldFreeOpenaiFast,
 	FieldFreeOpenaiUltrafast,
 	FieldRequireOauthOnly,
@@ -460,6 +466,10 @@ var (
 	ForceOpenaiServiceTierValidator func(string) error
 	// DefaultForceOpenaiUltrafast holds the default value on creation for the "force_openai_ultrafast" field.
 	DefaultForceOpenaiUltrafast bool
+	// DefaultForceOpenaiFastOauthOnly holds the default value on creation for the "force_openai_fast_oauth_only" field.
+	DefaultForceOpenaiFastOauthOnly bool
+	// DefaultForceOpenaiUltrafastOauthOnly holds the default value on creation for the "force_openai_ultrafast_oauth_only" field.
+	DefaultForceOpenaiUltrafastOauthOnly bool
 	// DefaultFreeOpenaiFast holds the default value on creation for the "free_openai_fast" field.
 	DefaultFreeOpenaiFast bool
 	// DefaultFreeOpenaiUltrafast holds the default value on creation for the "free_openai_ultrafast" field.
@@ -781,6 +791,16 @@ func ByForceOpenaiServiceTier(opts ...sql.OrderTermOption) OrderOption {
 // ByForceOpenaiUltrafast orders the results by the force_openai_ultrafast field.
 func ByForceOpenaiUltrafast(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldForceOpenaiUltrafast, opts...).ToFunc()
+}
+
+// ByForceOpenaiFastOauthOnly orders the results by the force_openai_fast_oauth_only field.
+func ByForceOpenaiFastOauthOnly(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldForceOpenaiFastOauthOnly, opts...).ToFunc()
+}
+
+// ByForceOpenaiUltrafastOauthOnly orders the results by the force_openai_ultrafast_oauth_only field.
+func ByForceOpenaiUltrafastOauthOnly(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldForceOpenaiUltrafastOauthOnly, opts...).ToFunc()
 }
 
 // ByFreeOpenaiFast orders the results by the free_openai_fast field.

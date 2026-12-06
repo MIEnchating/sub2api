@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/lib/pq"
 )
 
 type customerAutoCreditHistoryRepository struct{ db *sql.DB }
@@ -62,4 +63,34 @@ func (r *customerAutoCreditHistoryRepository) GetPage(ctx context.Context, userI
 		out.NextBeforeID = out.Entries[len(out.Entries)-1].ID
 	}
 	return out, tx.Commit()
+}
+
+// OutstandingByUsers returns only pending totals for the requested admin page.
+func (r *customerAutoCreditHistoryRepository) OutstandingByUsers(ctx context.Context, ids []int64) (map[int64]string, error) {
+	out := make(map[int64]string, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := r.db.QueryContext(ctx, `
+SELECT requested.user_id,
+       COALESCE(SUM(ledger.amount) FILTER (WHERE ledger.status='pending'), 0)::text
+FROM unnest($1::bigint[]) AS requested(user_id)
+LEFT JOIN auto_credit_ledger AS ledger ON ledger.user_id=requested.user_id
+GROUP BY requested.user_id`, pq.Array(ids))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var id int64
+		var amount string
+		if err := rows.Scan(&id, &amount); err != nil {
+			return nil, err
+		}
+		out[id] = amount
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }

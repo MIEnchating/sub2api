@@ -46,8 +46,10 @@ import requestTiming from './requestTiming'
 import latencyObservability from './latencyObservability'
 import autoConfig from './autoConfig'
 import errorInsights from './errorInsights'
+import consoleMessages from './console'
 
 export default {
+  ...consoleMessages,
   ovhIPv6,
   gptDirect,
   errorInsights,

@@ -64,7 +64,7 @@ func TestAPIKeyAuthSnapshotGroupForceOpenAIUltrafastRoundtrip(t *testing.T) {
 		User: &User{ID: 40, Status: StatusActive},
 		Group: &Group{
 			ID: groupID, Name: "ultrafast-roundtrip", Platform: PlatformOpenAI, Status: StatusActive,
-			Hydrated: true, ForceOpenAIUltrafast: true, FreeOpenAIUltrafast: true,
+			Hydrated: true, ForceOpenAIUltrafast: true, FreeOpenAIUltrafast: true, ForceOpenAIFastOAuthOnly: true, ForceOpenAIUltrafastOAuthOnly: true,
 		},
 		FallbackGroup: &Group{ID: 52, Platform: PlatformOpenAI, Status: StatusActive, Hydrated: true, ForceOpenAIUltrafast: true, FreeOpenAIUltrafast: true, ForceOpenAIFast: true},
 	}
@@ -82,6 +82,8 @@ func TestAPIKeyAuthSnapshotGroupForceOpenAIUltrafastRoundtrip(t *testing.T) {
 	require.NotNil(t, materialized.Group)
 	require.True(t, materialized.Group.ForceOpenAIUltrafast)
 	require.True(t, materialized.Group.FreeOpenAIUltrafast)
+	require.True(t, materialized.Group.ForceOpenAIUltrafastOAuthOnly)
+	require.True(t, materialized.Group.ForceOpenAIFastOAuthOnly)
 	require.False(t, materialized.Group.ForceOpenAIFast)
 	require.NotNil(t, materialized.FallbackGroup)
 	require.True(t, materialized.FallbackGroup.ForceOpenAIUltrafast)

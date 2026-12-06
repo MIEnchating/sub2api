@@ -1,5 +1,16 @@
 export default {
     accounts: {
+      costGuard: {
+        title: '上游声明倍率保护',
+        hint: '仅比较同一 Sub2API 账号接口声明的有效倍率（含峰谷）与您明确设置的上限。默认关闭，不使用账号统计倍率兜底。',
+        enabled: '启用倍率上限保护', threshold: '有效倍率上限（×）', age: '报价最长有效时间（秒）', hysteresis: '恢复滞回（%）',
+        resume: '倍率降至上限扣除滞回后自动解除本策略暂停', applied: '当前保护记录', held: '保护暂停中', notHeld: '未持有暂停',
+        rate: '当前有效倍率', source: '来源', observed: '报价更新时间', save: '单独保存保护设置', reload: '重新读取',
+        failed: '读取或保存失败；账号可能已被修改，请重新读取后重试。',
+        boundary: '这不是利润或统一单价保护。缺失、过期、未知供应商或无法归属的多分组报价均无法判定，不新增暂停，也不自动解除已有暂停。停用只解除本策略；人工、欠费、鉴权及质量限制保持生效。',
+        states: { disabled: '已关闭', inconclusive: '无法判定', blocked: '超限或待恢复', clear: '倍率在上限内' },
+        reasons: { disabled: '未启用', invalid_config: '配置不完整', missing_quote: '无报价', unsupported_account: '账号类型不支持', probe_disabled: '报价探测未启用', unknown_provider: '非已识别 Sub2API 来源', probe_failed: '报价探测失败', stale_quote: '报价过期或时间无效', scope_unknown: '多分组或计费归属无法确认', unknown_rate: '倍率未知或为零', exceeded_threshold: '有效倍率超过上限', awaiting_recovery: '未达到恢复条件', within_threshold: '同口径倍率在上限内' },
+      },
       statsRead: {"failed": "用量加载失败，请重试", "missing": "部分账号用量未返回，请重试", "retry": "重试", "updated": "更新于 {time}", "stale": "显示上次数据，尚未更新", "lifetimePending": "累计用量更新中", "lifetimeStale": "累计用量已过期", "lifetimeUnknown": "累计用量暂不可用"},
       testRequestStarted: '测试请求已开始，等待上游响应',
       excelAuthErrors: {
@@ -210,6 +221,16 @@ export default {
       usageWindowsHint: '“5h / 7d”是上游账号（如 OpenAI ChatGPT、Claude）官方的滚动用量窗口限制，由上游对账号设定，并非 sub2api 配置，也与你映射的模型无关。窗口滚动到期后用量会自动重置，无法在 sub2api 端解除该限制。',
       ollamaCloud: {
         title: 'Ollama Cloud 用量',
+        accountMode: {
+          title: '账号模式',
+          legacy: 'Legacy（滚动窗口）',
+          legacyDesc: '按官方 5h / 7d 滚动窗口配额计费与监控',
+          credits: 'Credits（月度信用池）',
+          creditsDesc: '按月度美元信用额度计费与监控',
+          monthlyCreditUsd: '月度信用额度（USD）',
+          monthlyCreditUsdPlaceholder: '例如 60',
+          monthlyCreditUsdInvalid: '月度信用额度须为正数'
+        },
         sessionSecurityHint: '浏览器会话会加密落库，且只发送到固定的 Ollama 官方设置页。',
         configured: '已配置',
         notConfigured: '未配置',
@@ -229,6 +250,7 @@ export default {
         sevenDay: '7 天',
         sevenDayShort: '7d',
         balance: '余额',
+        monthlyPoolShort: '月池',
         models: '模型',
         status: '状态',
         updatedAt: '更新时间',
@@ -236,6 +258,11 @@ export default {
         unauthorized: '会话已过期',
         failed: '刷新失败',
         windowWithReset: '已用 {percent}，{reset} 重置',
+        eligibleReason: {
+          platform_not_eligible: '平台不在 Ollama Cloud 用量白名单内',
+          wrong_account_type: '仅 API Key 账号支持用量查询',
+          unsupported_base_url: 'base_url 非官方 ollama.com，无法查询用量'
+        },
         loadFailed: '加载 Ollama Cloud 用量设置失败',
         sessionSaved: 'Ollama 浏览器会话已保存',
         sessionSaveFailed: '保存 Ollama 浏览器会话失败',
@@ -506,6 +533,7 @@ export default {
         antigravityArgonWeekly: 'A·周',
         antigravityOther5h: 'C·5h',
         antigravityOtherWeekly: 'C·周',
+        ollama_cloud: 'Ollama Cloud',
       },
       cnProviders: {
         accountMode: {
@@ -2459,6 +2487,8 @@ export default {
         failed: '读取失败或账号不支持，请检查配置后重试',
       },
       gatewayProvider: '上游类型',
+      modelWhitelistAutoSync: '自动同步模型白名单',
+      modelWhitelistAutoSyncHint: '允许账号列表自动刷新时同步上游模型。关闭后保留手工白名单；手动同步仍可使用。新建账号指定白名单时默认关闭。',
       batchUpstream: {
         stop: '停止排队',
         retry: '仅重试失败账号',

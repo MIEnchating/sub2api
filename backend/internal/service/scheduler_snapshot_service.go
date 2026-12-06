@@ -128,6 +128,8 @@ type schedulerActiveGroupIDLister interface {
 }
 
 type SchedulerSnapshotService struct {
+	catalogInvalidationMu        sync.RWMutex
+	catalogInvalidationListeners []func(*int64)
 	regionalRuntime              *regionalSchedulerRuntime
 	regionalExportMu             sync.Mutex
 	cache                        SchedulerCache
@@ -906,6 +908,8 @@ func (s *SchedulerSnapshotService) handleAccountEvent(ctx context.Context, accou
 	}
 	if len(groupIDs) == 0 {
 		groupIDs = account.GroupIDs
+	} else {
+		groupIDs = append(groupIDs, account.GroupIDs...)
 	}
 	return s.rebuildByAccount(ctx, account, groupIDs, "account_change", seen)
 }
@@ -936,6 +940,7 @@ func (s *SchedulerSnapshotService) reconcileGroupLifecycle(ctx context.Context, 
 		}
 	}
 	markGroupLifecycleSeen(seen, groupID)
+	s.invalidateModelCatalogBuckets([]SchedulerBucket{{GroupID: groupID}})
 	return nil
 }
 
@@ -1132,6 +1137,9 @@ func (s *SchedulerSnapshotService) rebuildBuckets(ctx context.Context, buckets [
 	if err := s.rebuildPreparedBucketTasks(ctx, tasks, reason, isStrictOutboxPublication(ctx), queries); err != nil && firstErr == nil {
 		firstErr = err
 	}
+	if firstErr == nil {
+		s.invalidateModelCatalogBuckets(buckets)
+	}
 	return firstErr
 }
 
@@ -1313,7 +1321,13 @@ func (s *SchedulerSnapshotService) triggerFullRebuild(reason string) error {
 	})
 }
 
-func (s *SchedulerSnapshotService) rebuildFullSnapshot(ctx context.Context, reason string) error {
+func (s *SchedulerSnapshotService) rebuildFullSnapshot(ctx context.Context, reason string) (resultErr error) {
+	defer func() {
+		if resultErr == nil {
+			s.notifyModelCatalogInvalidation(nil)
+		}
+	}()
+
 	if !s.writesSnapshots() || s.cache == nil {
 		return ErrSchedulerCacheNotReady
 	}
@@ -1930,32 +1944,6 @@ func dedupeBuckets(in []SchedulerBucket) []SchedulerBucket {
 	return out
 }
 
-// compactSchedulableAccounts 原地保留当前可调度的账号；accounts 必须由调用方独占。
-func compactSchedulableAccounts(accounts []Account) []Account {
-	out := accounts[:0]
-	for i := range accounts {
-		if accounts[i].IsSchedulable() {
-			out = append(out, accounts[i])
-		}
-	}
-	clear(accounts[len(out):])
-	return out
-}
-
-func derefSchedulableAccounts(accounts []*Account) []Account {
-	if len(accounts) == 0 {
-		return []Account{}
-	}
-	out := make([]Account, 0, len(accounts))
-	for _, account := range accounts {
-		if account == nil || !account.IsSchedulable() {
-			continue
-		}
-		out = append(out, *account)
-	}
-	return out
-}
-
 func parseInt64Slice(value any) []int64 {
 	raw, ok := value.([]any)
 	if !ok {
@@ -2044,4 +2032,57 @@ func schedulableAccountValues(accounts []Account) []Account {
 		}
 	}
 	return out
+}
+
+func derefSchedulableAccounts(accounts []*Account) []Account {
+	if len(accounts) == 0 {
+		return []Account{}
+	}
+	out := make([]Account, 0, len(accounts))
+	for _, account := range accounts {
+		if account != nil && account.IsSchedulable() {
+			out = append(out, *account)
+		}
+	}
+	return out
+}
+
+func compactSchedulableAccounts(accounts []Account) []Account {
+	out := accounts[:0]
+	for i := range accounts {
+		if accounts[i].IsSchedulable() {
+			out = append(out, accounts[i])
+		}
+	}
+	clear(accounts[len(out):])
+	return out
+}
+
+func (s *SchedulerSnapshotService) RegisterBucketInvalidationListener(listener func(*int64)) {
+	if listener == nil {
+		return
+	}
+	s.catalogInvalidationMu.Lock()
+	defer s.catalogInvalidationMu.Unlock()
+	s.catalogInvalidationListeners = append(s.catalogInvalidationListeners, listener)
+}
+
+func (s *SchedulerSnapshotService) invalidateModelCatalogBuckets(buckets []SchedulerBucket) {
+	seen := make(map[int64]bool)
+	for _, bucket := range buckets {
+		if seen[bucket.GroupID] {
+			continue
+		}
+		seen[bucket.GroupID] = true
+		id := bucket.GroupID
+		s.notifyModelCatalogInvalidation(&id)
+	}
+}
+func (s *SchedulerSnapshotService) notifyModelCatalogInvalidation(id *int64) {
+	s.catalogInvalidationMu.RLock()
+	listeners := append([]func(*int64){}, s.catalogInvalidationListeners...)
+	s.catalogInvalidationMu.RUnlock()
+	for _, listener := range listeners {
+		listener(id)
+	}
 }

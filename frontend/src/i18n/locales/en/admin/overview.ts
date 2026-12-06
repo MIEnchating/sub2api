@@ -589,7 +589,10 @@ export default {
         rpmLimitPlaceholder: '0 = unlimited',
         rpmLimitHint: 'Max requests per minute for this user; 0 = unlimited. Acts as a fallback only when the group has no rpm_limit set.'
       },
-      liveUsageHint: 'Refreshes this page once per minute. Concurrency shows used / limit. RPM shows the existing user limiter count / limit, resets each calendar minute and may include rejected attempts. Zero limits mean unlimited (∞); usage is still counted. Requests rejected by the earlier group check are excluded.',
+      liveUsagePending: 'Updating',
+      liveUsageCached: 'Cached',
+      liveUsageStale: 'Previous sample · awaiting update',
+      liveUsageHint: 'Cached observations refresh on demand, stay fresh for 15 seconds and expire after 60 seconds. Hover the status for sample times. Concurrency shows used / limit. RPM is the user limiter count / limit, resets each calendar minute and may include rejected attempts, excluding earlier group-check rejections. Zero limits mean unlimited (∞).',
       liveConcurrency: 'Concurrency',
       liveUsageUnavailable: 'Unavailable',
       columns: {
@@ -1120,6 +1123,7 @@ export default {
         minimax: 'MiniMax',
         opencode_go: 'OpenCode',
         typesafe: 'TypeSafe / Jev',
+        ollama_cloud: 'Ollama Cloud',
         composite: 'Composite',
       },
       deleteConfirm:
@@ -1314,6 +1318,7 @@ export default {
         matchType: 'Match',
         endpoint: 'Endpoint',
         targetPlatform: 'Target Platform',
+        candidatePlatforms: 'Candidate Platforms',
         upstreamModel: 'Upstream Model',
         upstreamModelHint: 'Leave empty to pass the original requested model through: under prefix match each matched model forwards verbatim (e.g. deepseek-v4-flash and deepseek-v4-pro each forwarded as-is); set a value to forward every matched request to that fixed model.',
         notes: 'Notes',
@@ -1346,6 +1351,8 @@ export default {
         },
         sources: {
           route: 'Route',
+          accountModel: 'Account Mapping',
+          accountPool: 'Account Pool',
           detector: 'Detector'
         }
       },
@@ -1402,7 +1409,11 @@ export default {
         free: 'Free Fast',
         freeHint: 'Charge customers the equivalent Standard price for Fast (priority) requests.',
         freeUltrafast: 'Free Ultra Fast',
-        freeUltrafastHint: 'Charge customers the equivalent Standard price for Ultra Fast (ultrafast) requests. Requests that fall back to Fast use the Free Fast setting.'
+        freeUltrafastHint: 'Charge customers the equivalent Standard price for Ultra Fast (ultrafast) requests. Requests that fall back to Fast use the Free Fast setting.',
+        fastOAuthOnly: 'Only force Fast for OAuth accounts',
+        fastOAuthOnlyHint: 'Only applies when Force Fast is enabled. API Key, Setup Token, and other account types are excluded from this override. Force Ultra Fast and global policies still apply independently; clients can still request Fast.',
+        ultrafastOAuthOnly: 'Only force Ultra Fast for OAuth accounts',
+        ultrafastOAuthOnlyHint: 'Only applies when Force Ultra Fast is enabled. API Key, Setup Token, and other account types are excluded from this override. Force Fast and global policies still apply independently; clients can still request Ultra Fast.',
       },
       invalidRequestFallback: {
         title: 'Invalid Request Fallback Group',

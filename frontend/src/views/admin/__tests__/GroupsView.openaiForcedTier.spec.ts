@@ -215,18 +215,21 @@ const openEditDialog = async (group: AdminGroup) => {
 const selection = (wrapper: ReturnType<typeof mountView>) =>
   wrapper.getComponent('[data-testid="edit-force-openai-service-tier"]');
 const tierValue = (wrapper: ReturnType<typeof mountView>) => selection(wrapper).props("modelValue");
-const isOn = (wrapper: ReturnType<typeof mountView>, name: "fast" | "ultrafast") => {
+const isOn = (wrapper: ReturnType<typeof mountView>, name: "fast" | "ultrafast" | "fast-oauth-only" | "ultrafast-oauth-only") => {
+  if (name.endsWith("oauth-only")) return wrapper.get(`[data-testid="edit-force-openai-${name}"]`).attributes("aria-checked") === "true";
   const tier = tierValue(wrapper);
   return name === "fast" ? tier === "priority" || tier === "ultrafast_with_fast_fallback"
     : tier === "ultrafast" || tier === "supported_ultrafast" || tier === "ultrafast_with_fast_fallback";
 };
-const change = async (wrapper: ReturnType<typeof mountView>, name: "fast" | "ultrafast") => {
+const change = async (wrapper: ReturnType<typeof mountView>, name: "fast" | "ultrafast" | "fast-oauth-only" | "ultrafast-oauth-only") => {
+  if (name.endsWith("oauth-only")) { await wrapper.get(`[data-testid="edit-force-openai-${name}"]`).trigger("click"); await flushPromises(); return; }
   let fast = isOn(wrapper, "fast"), ultrafast = isOn(wrapper, "ultrafast");
   if (name === "fast") fast = !fast; else ultrafast = !ultrafast;
   const tier = ultrafast ? (fast ? "ultrafast_with_fast_fallback" : "supported_ultrafast") : (fast ? "priority" : "");
   selection(wrapper).vm.$emit("update:modelValue", tier);
   await flushPromises();
 };
+const toggle = (wrapper: ReturnType<typeof mountView>, name: string) => wrapper.get(`[data-testid="edit-force-openai-${name}"]`);
 
 const submit = async (wrapper: ReturnType<typeof mountView>) => {
   await wrapper.get("#edit-group-form").trigger("submit");
@@ -247,6 +250,8 @@ describe("GroupsView OpenAI forced service tier", () => {
     createGroup.mockReset();
     updateGroup.mockReset();
 
+    listGroups.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20, pages: 0 });
+    createGroup.mockResolvedValue({});
     getModelAllowlistCandidates.mockResolvedValue([]);
     getUsageSummary.mockResolvedValue([]);
     getCapacitySummary.mockResolvedValue([]);
@@ -331,4 +336,63 @@ describe("GroupsView OpenAI forced service tier", () => {
 
     wrapper.unmount();
   });
+  it("defaults the OAuth scope off for old groups and disables it until Ultra Fast is on", async () => {
+    const wrapper = await openEditDialog(sourceGroup);
+    expect(isOn(wrapper, "fast-oauth-only")).toBe(false);
+    expect(toggle(wrapper, "fast-oauth-only").attributes("disabled")).toBeDefined();
+    expect(isOn(wrapper, "ultrafast-oauth-only")).toBe(false);
+    expect(toggle(wrapper, "ultrafast-oauth-only").attributes("disabled")).toBeDefined();
+    await change(wrapper, "ultrafast");
+    await toggle(wrapper, "ultrafast-oauth-only").trigger("click");
+    expect(await submit(wrapper)).toMatchObject({
+      force_openai_ultrafast: true,
+      force_openai_ultrafast_oauth_only: true,
+      force_openai_fast: false,
+    });
+    wrapper.unmount();
+  });
+
+  it.each(["openai", "composite"])("loads and clears the stored OAuth scope for %s", async (platform) => {
+    const wrapper = await openEditDialog({ ...sourceGroup, platform,
+      force_openai_ultrafast: true, force_openai_ultrafast_oauth_only: true });
+    expect(isOn(wrapper, "ultrafast-oauth-only")).toBe(true);
+    await toggle(wrapper, "ultrafast-oauth-only").trigger("click");
+    expect(await submit(wrapper)).toMatchObject({ force_openai_ultrafast: true, force_openai_ultrafast_oauth_only: false });
+    wrapper.unmount();
+  });
+
+  it("creates an OpenAI group with an OAuth-only Ultra Fast override", async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    const createButton = wrapper.findAll("button").find(button => button.text().includes("admin.groups.createGroup"));
+    expect(createButton).toBeTruthy();
+    await createButton!.trigger("click");
+    await flushPromises();
+    await wrapper.get("#create-group-form input").setValue("OAuth scope");
+    const platformSelect = wrapper.findAllComponents({ name: "Select" }).find(component => component.props("modelValue") === "anthropic");
+    expect(platformSelect).toBeTruthy();
+    platformSelect!.vm.$emit("update:modelValue", "openai");
+    await flushPromises();
+    wrapper.getComponent('[data-testid="create-force-openai-service-tier"]').vm.$emit("update:modelValue", "ultrafast_with_fast_fallback");
+    await flushPromises();
+    await wrapper.get('[data-testid="create-force-openai-fast-oauth-only"]').trigger("click");
+    await wrapper.get('[data-testid="create-force-openai-ultrafast-oauth-only"]').trigger("click");
+    await wrapper.get("#create-group-form").trigger("submit");
+    await flushPromises();
+    expect(createGroup).toHaveBeenCalledWith(expect.objectContaining({ force_openai_ultrafast: true, force_openai_ultrafast_oauth_only: true, force_openai_fast: true, force_openai_fast_oauth_only: true }));
+    wrapper.unmount();
+  });
+
+  it("scopes Fast independently from Ultra Fast", async () => {
+    const wrapper = await openEditDialog({ ...sourceGroup, force_openai_fast: true,
+      force_openai_fast_oauth_only: true, force_openai_ultrafast: true });
+    expect(isOn(wrapper, "fast-oauth-only")).toBe(true);
+    expect(isOn(wrapper, "ultrafast-oauth-only")).toBe(false);
+    await toggle(wrapper, "fast-oauth-only").trigger("click");
+    await toggle(wrapper, "ultrafast-oauth-only").trigger("click");
+    expect(await submit(wrapper)).toMatchObject({ force_openai_fast: true, force_openai_ultrafast: true,
+      force_openai_fast_oauth_only: false, force_openai_ultrafast_oauth_only: true });
+    wrapper.unmount();
+  });
+
 });

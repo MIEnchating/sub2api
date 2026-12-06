@@ -30,5 +30,8 @@ import "embed"
 //	    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 //	);
 //
-//go:embed *.sql
+// historical SQL is embedded for checksum/upgrade verification only. The runner
+// enumerates root *.sql, so archived fork DDL is never executed.
+//
+//go:embed *.sql historical/*.sql
 var FS embed.FS

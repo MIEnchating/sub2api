@@ -39,6 +39,9 @@ func (s *OpenAIGatewayService) UnifiedAstraTicketsEnabled(ctx context.Context) b
 }
 
 func (s *OpenAIGatewayService) astraTicketAccountEligible(ctx context.Context, a *Account) bool {
+	if a.RequireInitialProxy() {
+		return false
+	}
 	if a != nil && (a.AuthConnectionID != "" || a.HasManagedOpenAIConnections()) {
 		return false
 	}
@@ -109,6 +112,9 @@ func (s *OpenAIGatewayService) tryBorrowStoredAstraTicket(ctx context.Context, a
 		return false, result
 	}
 
+	if account.RequireInitialProxy() {
+		return true, codexHarvestProbeResult{Err: ErrOAuthInitialProxyRouteConflict, Kind: "proxy_policy_conflict", Terminal: true}
+	}
 	if !s.UnifiedAstraTicketsEnabled(ctx) || model != OpenAICodexStateProbeDefaultModel ||
 		!slices.Contains(s.cfg.AstraRouting(ctx).CookiePool.TargetAccountIDs, account.ID) {
 		return false, result
@@ -143,7 +149,7 @@ func (s *OpenAIGatewayService) tryBorrowStoredAstraTicket(ctx context.Context, a
 	if !s.astraTicketAccountEligible(ctx, account) || s.codexTicketChatHeld(account.ID) {
 		return true, result
 	}
-	proxy, release, err := s.pinStoredCodexTicketEgress(ctx, seed, "")
+	proxy, release, err := s.pinStoredCodexTicketEgress(ctx, account, seed, "")
 	if err != nil || proxy == "" {
 		release()
 		result.Kind = "network_error"
@@ -296,7 +302,7 @@ func (s *OpenAIGatewayService) ApplyStoredAstraTarget(ctx context.Context, h htt
 	if h.Get("ChatGPT-Account-ID") != account.GetCredential("chatgpt_account_id") || h.Get("Authorization") == "" {
 		return "", func() {}, errors.New("configuration_changed")
 	}
-	proxy, release, err := s.pinStoredCodexTicketEgress(ctx, ticket, "")
+	proxy, release, err := s.pinStoredCodexTicketEgress(ctx, account, ticket, "")
 	if err != nil {
 		return "", func() {}, err
 	}
