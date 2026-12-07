@@ -207,6 +207,11 @@ func (s *OpenAIGatewayService) doOpenAIProxyAttempt(req *http.Request, account *
 			return markOpenAIResponseEgress(response, req, target.proxyID), wsErr
 		}
 	}
+	// Plugins and WS adapters require the original JSON. Compress only the
+	// final native HTTP attempt, after admission, metering and routing checks.
+	if err := applyCodexRequestCompression(req, account); err != nil {
+		return nil, err
+	}
 	if profile != nil {
 		resp, err = s.httpUpstream.DoWithTLS(req, target.url, account.ID, account.Mode1EffectiveConcurrency(), profile)
 	} else {

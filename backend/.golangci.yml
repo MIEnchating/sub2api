@@ -1,5 +1,9 @@
 version: "2"
 
+run:
+  # Bound package analysis parallelism on validation and hosted CI runners.
+  concurrency: 2
+
 linters:
   default: none
   enable:

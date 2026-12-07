@@ -2220,56 +2220,118 @@ func (p *openAIWSConnPool) prewarmConns(accountID int64, req openAIWSAcquireRequ
 		}
 	}()
 
-	for i := 0; i < total; i++ {
-		// Prewarming is best effort. It must not inherit the historical account
-		// 429 retry budget: a failed handshake should release the creating slot
-		// within one dial timeout instead of blocking this proxy pool for minutes.
-		prewarmTimeout := p.dialTimeout() + openAIWSConnPrewarmExtraDelay
-		ctx, cancel := context.WithTimeout(context.Background(), prewarmTimeout)
-		conn, err := p.dialConn(ctx, req)
-		cancel()
+	var staleFlag atomic.Bool
+	workerLimit := min(total, 4)
+	if workerLimit <= 1 {
+		for i := 0; i < total; i++ {
+			ctx, cancel := context.WithTimeout(context.Background(), p.dialTimeout()+openAIWSConnPrewarmExtraDelay)
+			conn, err := p.dialConn(ctx, req)
+			cancel()
 
-		ap, ok := p.getPoolForRequest(req)
-		if !ok || ap == nil {
-			if conn != nil {
-				conn.close()
+			ap, ok := p.getPoolForRequest(req)
+			if !ok || ap == nil {
+				if conn != nil {
+					conn.close()
+				}
+				return
 			}
-			return
-		}
-		ap.mu.Lock()
-		if ap.creating > 0 {
-			ap.creating--
-		}
-		if err != nil {
-			ap.prewarmFails++
-			ap.prewarmFailAt = time.Now()
+			ap.mu.Lock()
+			if ap.creating > 0 {
+				ap.creating--
+			}
+			if err != nil {
+				ap.prewarmFails++
+				ap.prewarmFailAt = time.Now()
+				ap.signalChangedLocked()
+				ap.mu.Unlock()
+				continue
+			}
+			if ap.generation != generation || ap.lastAcquire == nil {
+				ap.mu.Unlock()
+				conn.close()
+				continue
+			}
+			if !sameOpenAIWSPrewarmTarget(req, *ap.lastAcquire) {
+				staleTarget = true
+				ap.signalChangedLocked()
+				ap.mu.Unlock()
+				conn.close()
+				continue
+			}
+			if len(ap.conns) >= p.effectiveMaxConnsByAccount(req.Account) {
+				ap.signalChangedLocked()
+				ap.mu.Unlock()
+				conn.close()
+				continue
+			}
+			ap.conns[conn.id] = conn
+			ap.prewarmFails = 0
+			ap.prewarmFailAt = time.Time{}
 			ap.signalChangedLocked()
 			ap.mu.Unlock()
-			continue
 		}
-		if ap.generation != generation || ap.lastAcquire == nil {
-			ap.mu.Unlock()
-			conn.close()
-			continue
-		}
-		if !sameOpenAIWSPrewarmTarget(req, *ap.lastAcquire) {
-			staleTarget = true
+		return
+	}
+
+	sem := make(chan struct{}, workerLimit)
+	var wg sync.WaitGroup
+	for i := 0; i < total; i++ {
+		sem <- struct{}{}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+
+			ctx, cancel := context.WithTimeout(context.Background(), p.dialTimeout()+openAIWSConnPrewarmExtraDelay)
+			conn, err := p.dialConn(ctx, req)
+			cancel()
+
+			ap, ok := p.getPoolForRequest(req)
+			if !ok || ap == nil {
+				if conn != nil {
+					conn.close()
+				}
+				return
+			}
+			ap.mu.Lock()
+			if ap.creating > 0 {
+				ap.creating--
+			}
+			if err != nil {
+				ap.prewarmFails++
+				ap.prewarmFailAt = time.Now()
+				ap.signalChangedLocked()
+				ap.mu.Unlock()
+				return
+			}
+			if ap.generation != generation || ap.lastAcquire == nil {
+				ap.mu.Unlock()
+				conn.close()
+				return
+			}
+			if !sameOpenAIWSPrewarmTarget(req, *ap.lastAcquire) {
+				staleFlag.Store(true)
+				ap.signalChangedLocked()
+				ap.mu.Unlock()
+				conn.close()
+				return
+			}
+			if len(ap.conns) >= p.effectiveMaxConnsByAccount(req.Account) {
+				ap.signalChangedLocked()
+				ap.mu.Unlock()
+				conn.close()
+				return
+			}
+			ap.conns[conn.id] = conn
+			ap.prewarmFails = 0
+			ap.prewarmFailAt = time.Time{}
 			ap.signalChangedLocked()
 			ap.mu.Unlock()
-			conn.close()
-			continue
-		}
-		if len(ap.conns) >= p.effectiveMaxConnsByAccount(req.Account) {
-			ap.signalChangedLocked()
-			ap.mu.Unlock()
-			conn.close()
-			continue
-		}
-		ap.conns[conn.id] = conn
-		ap.prewarmFails = 0
-		ap.prewarmFailAt = time.Time{}
-		ap.signalChangedLocked()
-		ap.mu.Unlock()
+		}()
+	}
+	wg.Wait()
+	if staleFlag.Load() {
+		staleTarget = true
 	}
 }
 

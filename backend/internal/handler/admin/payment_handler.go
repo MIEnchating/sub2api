@@ -135,6 +135,7 @@ type AdminPaymentOrderResult struct {
 
 	USDT                *service.USDTOrderDetails     `json:"usdt,omitempty"`
 	Coupon              *service.PaymentCouponSummary `json:"coupon,omitempty"`
+	PaymentReview       bool                          `json:"payment_review_required,omitempty"`
 	ID                  int64                         `json:"id"`
 	UserID              int64                         `json:"user_id"`
 	UserEmail           string                        `json:"user_email,omitempty"`
@@ -193,10 +194,12 @@ func sanitizeAdminPaymentOrderForResponse(order *dbent.PaymentOrder) *AdminPayme
 	if order == nil {
 		return nil
 	}
+	paidReview, _ := order.ProviderSnapshot["payment_review_required"].(bool)
 	return &AdminPaymentOrderResult{
 		BinancePay:          service.PaymentOrderBinanceDetails(order),
 		USDT:                service.PaymentOrderUSDTDetails(order),
 		Coupon:              service.PaymentOrderCoupon(order),
+		PaymentReview:       paidReview,
 		ID:                  order.ID,
 		UserID:              order.UserID,
 		UserEmail:           order.UserEmail,

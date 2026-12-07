@@ -228,6 +228,7 @@ func (s *AccountTestService) ReplaceModelMappingWithUpstream(ctx context.Context
 
 func visibleUpstreamModelIDs(account *Account, models []string) []string {
 	filtered := make([]string, 0, len(models))
+	models = nativeCNScopedModelIDs(account, models)
 	for _, model := range models {
 		if !isHiddenOpenAISubscriptionModel(account, model) {
 			filtered = append(filtered, model)

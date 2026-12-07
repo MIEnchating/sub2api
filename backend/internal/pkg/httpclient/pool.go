@@ -16,6 +16,7 @@
 package httpclient
 
 import (
+	"crypto/tls"
 	"fmt"
 	"net"
 	"net/http"
@@ -100,6 +101,8 @@ func buildClient(opts Options) (*http.Client, error) {
 	}, nil
 }
 
+var httpclientTLSSessionCache = tls.NewLRUClientSessionCache(1024)
+
 func buildTransport(opts Options) (*http.Transport, error) {
 	// 使用自定义值或默认值
 	maxIdleConns := opts.MaxIdleConns
@@ -115,7 +118,11 @@ func buildTransport(opts Options) (*http.Transport, error) {
 		DialContext: (&net.Dialer{
 			Timeout: defaultDialTimeout,
 		}).DialContext,
+		TLSClientConfig:       &tls.Config{ClientSessionCache: httpclientTLSSessionCache},
 		TLSHandshakeTimeout:   defaultTLSHandshakeTimeout,
+		ExpectContinueTimeout: 1 * time.Second,
+		ReadBufferSize:        32 * 1024,
+		WriteBufferSize:       32 * 1024,
 		MaxIdleConns:          maxIdleConns,
 		MaxIdleConnsPerHost:   maxIdleConnsPerHost,
 		MaxConnsPerHost:       opts.MaxConnsPerHost, // 0 表示无限制

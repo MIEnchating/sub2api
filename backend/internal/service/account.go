@@ -3012,6 +3012,18 @@ func (a *Account) IsCodexCLIOnlyEnabled() bool {
 	return ok && enabled
 }
 
+// IsCodexRequestCompressionEnabled reports whether HTTP requests sent from this
+// account to the ChatGPT Codex Responses endpoint are compressed with zstd.
+// Field: accounts.extra.codex_request_compression. Missing or non-boolean
+// values are treated as false.
+func (a *Account) IsCodexRequestCompressionEnabled() bool {
+	if !a.IsOpenAIOAuthLike() || a.Extra == nil {
+		return false
+	}
+	enabled, ok := a.Extra["codex_request_compression"].(bool)
+	return ok && enabled
+}
+
 // IsCodexCLIOnlyAppServerAllowed 返回 codex_cli_only 账号是否额外放行 Codex app-server
 // 第三方客户端（运行时与全局 app_server 开关 OR）。字段：accounts.extra.codex_cli_only_allow_app_server。
 // 仅在 codex_cli_only 已启用时有意义；字段缺失或类型不符按 false（不放行）处理。
@@ -3187,6 +3199,22 @@ func (a *Account) GetCacheTTLOverrideTarget() string {
 		}
 	}
 	return "5m"
+}
+
+// GetRequestCacheTTLOverrideTarget 返回请求体里应强制写入的 cache_control.ttl。
+//
+// 与 IsCacheTTLOverrideEnabled 不同，这里对 API Key 账号同样生效：该开关原本只
+// 用于 OAuth/SetupToken 账号的计费归集（上游按订阅计费，usage 里的 TTL 只是账面
+// 数字），而 API Key 账号是上游按真实 TTL 收钱的——先把请求里的 ttl 改成目标值，
+// 上游回报的 usage 自然就是改后的 TTL，计费无需再归集。
+func (a *Account) GetRequestCacheTTLOverrideTarget() (string, bool) {
+	if a == nil || a.Platform != PlatformAnthropic || a.Extra == nil {
+		return "", false
+	}
+	if enabled, ok := a.Extra["cache_ttl_override_enabled"].(bool); !ok || !enabled {
+		return "", false
+	}
+	return a.GetCacheTTLOverrideTarget(), true
 }
 
 // GetQuotaLimit 获取 API Key 账号的配额限制（美元）

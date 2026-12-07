@@ -47,7 +47,9 @@ func TestOllamaCloudPlatform_SchedulerSnapshotPlatforms(t *testing.T) {
 	// 桶数必须与平台数组长度一致：每平台 single+forced，anthropic/gemini 各多一个 mixed。
 	const groupID int64 = 7701
 	require.Equal(t, len(platforms)*2+2, schedulerCanonicalBucketCount())
-	require.Equal(t, 34, schedulerCanonicalBucketCount()) // 16 个具体平台，保留 Mistral/Qwen
+	for _, platform := range []string{PlatformMistral, PlatformQwen, PlatformMiMo, PlatformDoubao, PlatformHunyuan} {
+		require.Contains(t, platforms, platform)
+	}
 
 	buckets := schedulerCanonicalBuckets(groupID)
 	require.Len(t, buckets, schedulerCanonicalBucketCount())

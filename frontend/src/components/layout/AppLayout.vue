@@ -1,7 +1,7 @@
 <template>
   <div class="bg-gray-50 dark:bg-dark-950" :class="[{ 'customer-layout': !isAdmin }, contained ? 'app-layout-contained h-dvh overflow-hidden' : 'min-h-screen']">
     <!-- Background Decoration -->
-    <div class="pointer-events-none fixed inset-0 bg-mesh-gradient"></div>
+    <div v-if="isAdmin" class="pointer-events-none fixed inset-0 bg-mesh-gradient"></div>
 
     <!-- Sidebar -->
     <AppSidebar />
@@ -25,6 +25,7 @@
 <script setup lang="ts">
 import '@/styles/onboarding.css'
 import '@/styles/customer-mobile.css'
+import '@/styles/customer-workspace.css'
 import { computed, onMounted } from 'vue'
 import { useAppStore } from '@/stores'
 import { useAuthStore } from '@/stores/auth'

@@ -128,8 +128,22 @@ func (b *openAI429Recovery) afterFailure(ctx context.Context, account *service.A
 		return openAIStopRetry
 	}
 	counts[account.ID]++
+	logLimit := sameAccountRetryLogLimit(failure, limit)
+	budgetRemaining := sameAccountRetryBudgetRemaining(failure)
+	if account.IsOpenAIOAuthLike() && failure.StatusCode == http.StatusTooManyRequests {
+		// This fork also enforces an account count cap inside the deadline.
+		// Do not report the primary's unlimited-count sentinel for that path.
+		logLimit = limit
+	}
+	if !b.deadline.IsZero() {
+		remaining := max(time.Until(b.deadline), 0)
+		if budgetRemaining == 0 || remaining < budgetRemaining {
+			budgetRemaining = remaining
+		}
+	}
 	log.Warn(event, appendUpstreamRetryAfterField([]zap.Field{zap.Int64("account_id", account.ID), zap.Int("upstream_status", failure.StatusCode),
-		zap.Int("retry_limit", limit), zap.Int("retry_count", count+1), zap.Duration("retry_delay", delay)}, failure)...)
+		zap.Int("retry_limit", logLimit), zap.Int("retry_count", count+1), zap.Duration("retry_delay", delay),
+		zap.Duration("retry_budget_remaining", budgetRemaining)}, failure)...)
 	if !sleepWithContext(waitCtx, delay) || ctx.Err() != nil {
 		b.stopIfExpired(nil)
 		return openAIStopRetry

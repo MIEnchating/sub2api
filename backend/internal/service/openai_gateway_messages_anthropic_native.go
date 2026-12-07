@@ -555,7 +555,9 @@ func (s *OpenAIGatewayService) relayAnthropicStream(ctx context.Context, resp *h
 				return false
 			}
 			if known {
-				observer.ObserveAnthropic([]byte(payload))
+				if jsonStringMayContain(payload, `"model"`) {
+					observer.ObserveAnthropic([]byte(payload))
+				}
 				status.observe(&event, payload)
 				parseSSEUsagePassthrough(payload, usage)
 				if model := compositeClientModel(ctx, ""); model != "" && event.Type == "message_start" && gjson.Get(payload, "message.model").Exists() {
@@ -586,7 +588,7 @@ func (s *OpenAIGatewayService) relayAnthropicStream(ctx context.Context, resp *h
 				if event.Type == "error" {
 					return false
 				}
-				if toolMarkupGuard != nil {
+				if toolMarkupGuard.needsInspection(event.Type) {
 					var object map[string]any
 					if err := json.Unmarshal([]byte(payload), &object); err != nil {
 						status.protocolFailure = "invalid Anthropic event JSON"
@@ -671,8 +673,11 @@ func (s *OpenAIGatewayService) relayAnthropicStream(ctx context.Context, resp *h
 						return result(), resetErr
 					}
 				}
-				if status.frame.hasData {
-					payload := status.frame.data.String()
+				if status.frame.dataLines > 0 {
+					payload := status.frame.firstData
+					if status.frame.dataLines > 1 {
+						payload = status.frame.data.String()
+					}
 					if event, known := status.decodeFrame(status.frame.name, payload); known && event.Type != "error" {
 						observer.ObserveAnthropic([]byte(payload))
 						status.observe(&event, payload)

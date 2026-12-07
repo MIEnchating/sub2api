@@ -286,6 +286,11 @@ func (s *GatewayService) handleStreamingResponseAnthropicAPIKeyCompatibility(ctx
 		if !c.Writer.Written() && !clientDisconnected {
 			return newUpstreamBillingFailoverError(statusCode, resp.Header, body, false)
 		}
+		if !clientDisconnected {
+			// Output has started, so replay is forbidden. Complete the stream
+			// with a redacted terminal error while retaining measured usage.
+			return writeNativeAnthropicSemanticFailure(c, body, model)
+		}
 		return errors.New("upstream stream error")
 	}
 	return adapter.relayAnthropicStream(ctx, resp, c, account, model, model, startTime, false, onBillingError)
@@ -308,7 +313,7 @@ func extractAnthropicSSEDataLine(line string) (string, bool) {
 // parseSSEUsagePassthrough 从 Anthropic SSE data 行提取 usage（包级函数：
 // Anthropic 平台 passthrough 与国产供应商原生 Anthropic 直通共用）。
 func parseSSEUsagePassthrough(data string, usage *ClaudeUsage) {
-	if usage == nil || data == "" || data == "[DONE]" {
+	if usage == nil || data == "" || data == "[DONE]" || !jsonStringMayContain(data, `"usage"`) {
 		return
 	}
 

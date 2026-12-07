@@ -214,7 +214,11 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 		} else if sel.ProviderKey != payment.TypeBinanceUSDT {
 			// Chain checkout is issued atomically with its reservation. A concurrent
 			// retry may already be showing it even if this request was interrupted.
-			_, _ = s.entClient.PaymentOrder.Update().Where(paymentorder.IDEQ(order.ID), paymentorder.StatusEQ(OrderStatusPending)).SetStatus(OrderStatusFailed).Save(ctx)
+			failCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			_, _ = s.entClient.PaymentOrder.Update().
+				Where(paymentorder.IDEQ(order.ID), paymentorder.StatusEQ(OrderStatusPending), paymentorder.PaidAtIsNil()).
+				SetStatus(OrderStatusFailed).Save(failCtx)
 		}
 		return nil, err
 	}

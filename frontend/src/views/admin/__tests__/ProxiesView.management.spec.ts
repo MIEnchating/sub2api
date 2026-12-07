@@ -10,6 +10,7 @@ const { listProxies, getAllWithCount, route, replace } = vi.hoisted(() => ({
 vi.mock('@/api/admin', () => ({ adminAPI: { proxies: { list: listProxies, getAllWithCount } } }))
 const appStore = reactive({ cachedPublicSettings: undefined as { openai_codex_ticket_enabled?: boolean } | undefined, showError: vi.fn() })
 vi.mock('@/stores/app', () => ({ useAppStore: () => appStore }))
+vi.mock('@/api/admin/autoConfig', () => ({ getAutoConfig: vi.fn().mockResolvedValue({ static_proxy_ids: [], revision: 'test' }), saveOAuthProxyPool: vi.fn() }))
 vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => ({ replace }) }))
 vi.mock('vue-i18n', async () => ({
   ...await vi.importActual<typeof import('vue-i18n')>('vue-i18n'),

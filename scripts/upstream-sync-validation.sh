@@ -83,7 +83,11 @@ check_backend_lint() {
     test -x "$tool_dir/golangci-lint" || GOBIN="$tool_dir" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
     # Reuse analysis results across disposable containers. Give cold-cache
     # runs on the sync runner time to finish the full analysis.
-    GOLANGCI_LINT_CACHE="$tool_dir/cache" "$tool_dir/golangci-lint" run --timeout=90m ./...
+    # Full service analysis retains large typed packages. Bound both the Go
+    # loader/compiler and analyzer heap instead of letting the OOM killer end
+    # the check without diagnostics (exit 137). Keep every configured linter.
+    GOMAXPROCS=2 GOFLAGS=-p=2 GOMEMLIMIT=4GiB GOGC=25 \
+      GOLANGCI_LINT_CACHE="$tool_dir/cache" "$tool_dir/golangci-lint" run --timeout=90m ./...
   '
 }
 
