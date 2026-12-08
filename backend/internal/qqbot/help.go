@@ -59,9 +59,10 @@ type helpConfig struct {
 	lottery         LotteryConfig
 	recommendations RecommendationConfig
 	rechargeEnabled bool
+	petAdopted      bool
 }
 
-func (s *Service) loadHelpConfig(ctx context.Context, c Config) (helpConfig, error) {
+func (s *Service) loadHelpConfig(ctx context.Context, c Config, group string) (helpConfig, error) {
 	h := helpConfig{Config: c, checkin: CheckinConfig{Enabled: c.CheckinReward > 0}}
 	if s.db != nil {
 		var err error
@@ -73,6 +74,11 @@ func (s *Service) loadHelpConfig(ctx context.Context, c Config) (helpConfig, err
 		}
 		if h.recommendations, err = readRecommendationConfig(ctx, s.db); err != nil {
 			return h, fmt.Errorf("读取帮助推荐配置失败: %w", err)
+		}
+	}
+	if s.db != nil && c.Enabled && c.allows(group) {
+		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM qq_bot_group_pets WHERE app_id=$1 AND sandbox=$2 AND group_id=$3 AND adopted)`, c.AppID, c.Sandbox, group).Scan(&h.petAdopted); err != nil {
+			return h, err
 		}
 	}
 	if s.recharge != nil {
@@ -125,6 +131,8 @@ func commandRegistry() []helpItem {
 		{action: "lottery_info", label: "抽奖活动", description: "查看奖池与中奖概率图", command: "抽奖活动", usage: "抽奖活动 [页码]", section: "活动"},
 		{action: "growth", label: "成长任务", description: "查看任务进度与奖励图", command: "成长任务", usage: "成长任务 [页码]", examples: []string{"成长任务", "成长任务 2"}, section: "活动"},
 		{action: "rankings", label: "今日排行榜", description: "查看今日 Token 与消费双榜", command: "今日排行榜", aliases: []string{"今日排行版"}, section: "活动"},
+		// 工具
+		{action: "group_pet", label: "群宠", description: "查看本群宠物、喂食、训练和换装", command: "群宠", usage: "群宠 [操作]", examples: []string{"群宠", "群宠 喂食", "群宠 衣柜"}, section: "工具"},
 		// 帮助
 		{action: "tutorial", label: "使用教程", description: "绑定、接入、充值分步说明", command: "教程", usage: "教程 [主题]", input: true, examples: []string{"教程", "教程 接入"}, section: "帮助"},
 		{action: "error_guide", label: "报错诊断", description: "常见接口报错排查", command: "报错", usage: "报错 [状态码或报错内容]", input: true, examples: []string{"报错 401", "报错 模型不存在"}, related: []string{"渠道状态", "推荐"}, section: "帮助"},
@@ -174,6 +182,10 @@ func helpDisabledReason(c helpConfig, group string, item helpItem) string {
 		}
 	}
 	switch item.action {
+	case "group_pet":
+		if !c.petAdopted {
+			return "本群尚未领养群宠"
+		}
 	case "transfer":
 		if !c.TransferEnabled {
 			return "转账已停用"
@@ -314,7 +326,7 @@ func helpKeyboard(buttons []keyboardButton) *messageKeyboard {
 }
 
 func (s *Service) sendHelp(ctx context.Context, c Config, j Job, arg string) error {
-	h, err := s.loadHelpConfig(ctx, c)
+	h, err := s.loadHelpConfig(ctx, c, j.GroupID)
 	if err != nil {
 		return err
 	}
@@ -350,7 +362,7 @@ func (s *Service) sendUnknownCommand(ctx context.Context, c Config, j Job, cmd s
 		}
 	}
 	if !isRetiredCommand(cmd) && hasSimilar {
-		h, err := s.loadHelpConfig(ctx, c)
+		h, err := s.loadHelpConfig(ctx, c, j.GroupID)
 		if err != nil {
 			return err
 		}

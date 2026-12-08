@@ -56,6 +56,7 @@
           <template v-else>
             <p class="text-xs text-gray-500">{{ t('qqbot.workspace.groupNamesHelp') }}</p>
             <QQGroupPolicies v-model="groupPolicies" :groups="allowedGroups" :names="groupNames" :config="draft()" />
+            <QQGroupPetSettings v-if="baseline" :config="baseline" :names="groupNames" />
           </template>
           <div v-if="groupMode && discoveredGroups.length" class="space-y-2">
             <p class="text-sm font-medium">{{ t('qqbot.discoveredGroups') }}</p>
@@ -193,6 +194,7 @@ import QQBotGroupAdminSettings from '@/components/admin/qqbot/QQBotGroupAdminSet
 import QQBotSiteAISettings from '@/components/admin/qqbot/QQBotSiteAISettings.vue'
 import QQCommandInventory from '@/components/admin/qqbot/QQCommandInventory.vue'
 import QQGroupPicker from '@/components/admin/qqbot/QQGroupPicker.vue'
+import QQGroupPetSettings from '@/components/admin/qqbot/QQGroupPetSettings.vue'
 import QQGroupPolicies from '@/components/admin/qqbot/QQGroupPolicies.vue'
 import { configSections, pickSection, cloneConfig, type ConfigSection } from '@/components/admin/qqbot/configSections'
 import type { QQConfigChange } from '@/api/qqbot'

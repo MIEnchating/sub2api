@@ -467,7 +467,7 @@ func (s *OpenAIGatewayService) prepareOpenAIStrictFailover(ctx context.Context, 
 			}
 		}
 		if source, ok := CompositeRouteSourceFromContext(ctx); ok && source == CompositeRouteSourceAccount {
-			if publicModel, ok := RequestedPublicModelFromContext(ctx); ok && !explicitModelMappingClaims(*a, publicModel) {
+			if publicModel, ok := RequestedPublicModelFromContext(ctx); ok && !CompositeAccountMeetsClaimTier(ctx, a, publicModel) {
 				return "account_model_not_owned", nil
 			}
 		}
@@ -516,7 +516,7 @@ func (s *GatewayService) prepareGatewayStrictFailover(ctx context.Context, group
 		} else if a.Platform != platform && (!mixed || a.Platform != PlatformAntigravity || !a.IsMixedSchedulingEnabled()) {
 			return "platform_mismatch", nil
 		}
-		if model != "" && !s.isModelSupportedByAccountWithContext(ctx, a, model) {
+		if model != "" && !s.gatewaySchedulingModelSupported(ctx, a, model) {
 			return "model_not_supported", nil
 		}
 		if g.RequirePrivacySet && !a.IsPrivacySet() {

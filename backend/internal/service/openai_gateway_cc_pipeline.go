@@ -642,6 +642,7 @@ func writeOpenAIResponsesFallbackError(c *gin.Context, statusCode int, errType, 
 	if writeResponsesStreamError(c, statusCode, errType, message) {
 		return
 	}
+	MarkResponseCommitted(c)
 	c.JSON(statusCode, gin.H{
 		"error": gin.H{
 			"type":    errType,

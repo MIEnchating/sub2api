@@ -759,6 +759,94 @@
         </div>
       </div>
 
+      <!-- Ollama Cloud Account Mode (legacy window vs monthly credits) -->
+      <div v-if="form.platform === 'ollama_cloud'">
+        <label class="input-label">{{ t('admin.accounts.ollamaCloud.accountMode.title') }} <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.ollamaCloudPlatform" :user-id="authStore.user?.id" /></label>
+        <div class="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <button
+            type="button"
+            @click="ollamaAccountMode = 'ollama_legacy'"
+            :class="[
+              'flex items-center gap-3 rounded-lg border-2 p-3 text-left transition-all',
+              ollamaAccountMode === 'ollama_legacy'
+                ? cnAccentActiveClass
+                : 'border-gray-200 hover:border-gray-400 dark:border-dark-600 dark:hover:border-gray-600'
+            ]"
+          >
+            <div
+              :class="[
+                'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg',
+                ollamaAccountMode === 'ollama_legacy'
+                  ? cnAccentIconClass
+                  : 'bg-gray-100 text-gray-500 dark:bg-dark-600 dark:text-gray-400'
+              ]"
+            >
+              <Icon name="bolt" size="sm" />
+            </div>
+            <div>
+              <span class="block text-sm font-medium text-gray-900 dark:text-white">{{ t('admin.accounts.ollamaCloud.accountMode.legacy') }}</span>
+              <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.accounts.ollamaCloud.accountMode.legacyDesc') }}</span>
+            </div>
+          </button>
+          <button
+            type="button"
+            @click="ollamaAccountMode = 'ollama_credits'"
+            :class="[
+              'flex items-center gap-3 rounded-lg border-2 p-3 text-left transition-all',
+              ollamaAccountMode === 'ollama_credits'
+                ? cnAccentActiveClass
+                : 'border-gray-200 hover:border-gray-400 dark:border-dark-600 dark:hover:border-gray-600'
+            ]"
+          >
+            <div
+              :class="[
+                'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg',
+                ollamaAccountMode === 'ollama_credits'
+                  ? cnAccentIconClass
+                  : 'bg-gray-100 text-gray-500 dark:bg-dark-600 dark:text-gray-400'
+              ]"
+            >
+              <Icon name="creditCard" size="sm" />
+            </div>
+            <div>
+              <span class="block text-sm font-medium text-gray-900 dark:text-white">{{ t('admin.accounts.ollamaCloud.accountMode.credits') }}</span>
+              <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.accounts.ollamaCloud.accountMode.creditsDesc') }}</span>
+            </div>
+          </button>
+        </div>
+        <!-- credits 模式的月度信用额度（USD）：额度分母，告警与面板按此派生百分比 -->
+        <div v-if="ollamaAccountMode === 'ollama_credits'" class="mt-3">
+          <label class="input-label">{{ t('admin.accounts.ollamaCloud.accountMode.monthlyCreditUsd') }}</label>
+          <input
+            v-model="ollamaMonthlyCreditUsdInput"
+            type="number"
+            min="0"
+            step="any"
+            class="input"
+            :placeholder="t('admin.accounts.ollamaCloud.accountMode.monthlyCreditUsdPlaceholder')"
+            data-testid="ollama-monthly-credit-usd"
+          />
+          <div class="mt-2 flex gap-2">
+            <button
+              type="button"
+              class="rounded-md border border-gray-200 px-3 py-1 text-xs font-medium text-gray-600 transition-all hover:border-stone-400 hover:text-stone-600 dark:border-dark-600 dark:text-gray-400 dark:hover:border-stone-500 dark:hover:text-stone-300"
+              data-testid="ollama-credit-preset-60"
+              @click="ollamaMonthlyCreditUsdInput = '60'"
+            >
+              60
+            </button>
+            <button
+              type="button"
+              class="rounded-md border border-gray-200 px-3 py-1 text-xs font-medium text-gray-600 transition-all hover:border-stone-400 hover:text-stone-600 dark:border-dark-600 dark:text-gray-400 dark:hover:border-stone-500 dark:hover:text-stone-300"
+              data-testid="ollama-credit-preset-300"
+              @click="ollamaMonthlyCreditUsdInput = '300'"
+            >
+              300
+            </button>
+          </div>
+        </div>
+      </div>
+
       <!-- Account Mode Selection (providers using the generic form) -->
       <div v-if="isGenericMultiProtocolPlatform && genericAccountModes.length > 1" data-testid="generic-account-mode">
         <label class="input-label">{{ t('admin.accounts.cnProviders.accountMode.title') }}</label>
@@ -3729,7 +3817,39 @@
         </div>
       </div>
 
-      <!-- Codex 指纹收敛（仅 OpenAI OAuth） -->
+      <div
+        v-if="form.platform === 'openai' && accountCategory === 'oauth-based'"
+        class="border-t border-gray-200 pt-4 dark:border-dark-600"
+      >
+        <div class="flex items-center justify-between">
+          <div>
+            <label class="input-label mb-0">{{ t('admin.accounts.openai.codexRequestCompression') }} <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.codexRequestCompression" :user-id="authStore.user?.id" /></label>
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              {{ t('admin.accounts.openai.codexRequestCompressionDesc') }}
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            data-testid="create-codex-request-compression-toggle"
+            :aria-checked="codexRequestCompressionEnabled"
+            @click="codexRequestCompressionEnabled = !codexRequestCompressionEnabled"
+            :class="[
+              'relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2',
+              codexRequestCompressionEnabled ? 'bg-primary-600' : 'bg-gray-200 dark:bg-dark-600'
+            ]"
+          >
+            <span
+              :class="[
+                'pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
+                codexRequestCompressionEnabled ? 'translate-x-5' : 'translate-x-0'
+              ]"
+            />
+          </button>
+        </div>
+      </div>
+
+      <!-- Codex 指纹收敛模式（仅 OpenAI OAuth） -->
       <div
 
         v-if="form.platform === 'openai' && accountCategory === 'oauth-based'"
@@ -4314,7 +4434,7 @@ import { DEFAULT_ACCOUNT_COST_MULTIPLIER, isValidAccountCostMultiplier } from '@
 import OpenAITwoFAImport from './OpenAITwoFAImport.vue'
 import { createTokenGuardV2Account } from '@/api/admin/accountTokenGuardV2'
 import type { OpenAIReloginCredentials } from '@/api/admin/openaiRelogin'
-import { ref, reactive, computed, watch } from 'vue'
+import { ref, reactive, computed, watch, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
@@ -4553,6 +4673,7 @@ const apiKeyValuePlaceholder = computed(() => {
 
 interface Props {
   show: boolean
+  mediaKind?: 'video'
   proxies: Proxy[]
   proxiesLoading?: boolean
   proxiesLoadError?: boolean
@@ -6573,6 +6694,9 @@ const doCreateAccount = async (payload: CreateAccountRequest) => {
       upstream_billing_probe_enabled: limit != null || upstreamBillingAutoProbeEnabled.value,
       extra: { ...payload.extra, upstream_billing_rate_limit: limit }
     }
+}
+  if (props.mediaKind) {
+    payload = { ...payload, extra: { ...payload.extra, media_generation_kind: props.mediaKind } }
   }
   const canContinue = await ensureAntigravityMixedChannelConfirmed(async () => {
     await submitCreateAccount(payload)
@@ -8406,4 +8530,19 @@ const handleCookieAuth = async (sessionKey: string) => {
   }
 }
 watch(() => [form.platform, form.type], () => { providerSelection.value = null; if (form.type !== 'apikey') providerImportMode.value = false })
+
+// Media is an administrative category; retain the chosen protocol platform.
+// Wait for the existing platform/type watchers before setting video capabilities.
+watch(() => [props.show, props.mediaKind] as const, async ([show, kind]) => {
+  if (!show || !kind) return
+  form.platform = 'openai'
+  await nextTick()
+  if (!props.show) return
+  accountCategory.value = 'apikey'
+  await nextTick()
+  if (!props.show) return
+  form.type = 'apikey'
+  form.concurrency = 1000
+  if (kind === 'video') openAIEndpointCapabilities.value = ['videos']
+}, { immediate: true })
 </script>

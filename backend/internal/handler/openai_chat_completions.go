@@ -386,7 +386,7 @@ func (h *OpenAIGatewayHandler) chatCompletions(c *gin.Context, probe *service.Gr
 			forwardBody = openAIModelMappedBody(poolPolicyBody, attemptPolicy.Mapping.Mapped, attemptPolicy.Mapping.MappedModel, h.gatewayService.ReplaceModelInBody)
 		}
 		writerSizeBeforeForward := c.Writer.Size()
-		forwardCtx := c.Request.Context()
+		forwardCtx := attemptPolicy.AttemptCtx
 		if recovery.stopIfExpired(accountReleaseFunc) {
 			return
 		}
@@ -435,7 +435,7 @@ func (h *OpenAIGatewayHandler) chatCompletions(c *gin.Context, probe *service.Gr
 			if service.GetOpsCyberPolicy(c) != nil {
 				cyberBlockBodyChat = body
 			}
-			h.recordCyberPolicyIfMarked(c, apiKey, account, subscription, reqModel, err != nil, cyberBlockBodyChat, clientRequestedUsageFields(c, channelMapping, reqModel, ""), service.HashUsageRequestPayload(body))
+			h.recordCyberPolicyIfMarked(c, apiKey, account, subscription, reqModel, err != nil, cyberBlockBodyChat, clientRequestedUsageFields(c, attemptPolicy.Mapping, reqModel, ""), service.HashUsageRequestPayload(body))
 		}
 
 		forwardDurationMs := time.Since(forwardStart).Milliseconds()
@@ -467,6 +467,8 @@ func (h *OpenAIGatewayHandler) chatCompletions(c *gin.Context, probe *service.Gr
 			if err == nil && openAIForwardSucceededForScheduling(res) {
 				service.ConfirmGroupRouteServed(c.Request.Context(), apiKey)
 			}
+			// 池请求按选中平台计量 user×platform 配额（尝试 ctx 携带 resolved 平台）；
+			// 非池保持准入语义不变。
 			quotaPlatform := service.QuotaPlatform(c.Request.Context(), apiKey)
 			if isPoolAttempt {
 				quotaPlatform = service.QuotaPlatform(attemptPolicy.AttemptCtx, apiKey)

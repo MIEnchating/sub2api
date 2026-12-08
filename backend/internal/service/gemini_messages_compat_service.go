@@ -467,7 +467,14 @@ func (s *GeminiMessagesCompatService) getSchedulableAccount(ctx context.Context,
 	return s.accountRepo.GetByID(ctx, accountID)
 }
 
-func (s *GeminiMessagesCompatService) hydrateSelectedAccount(ctx context.Context, account *Account) (*Account, error) {
+func (s *GeminiMessagesCompatService) hydrateSelectedAccount(ctx context.Context, account *Account, groups ...*int64) (*Account, error) {
+	var groupID *int64
+	if len(groups) > 0 {
+		groupID = groups[0]
+	}
+	if s.cfg.SimpleModeGroupIsolationEnabled() && (account == nil || !account.matchesSchedulingGroup(groupID)) {
+		return nil, ErrNoAvailableAccounts
+	}
 	if !accountAllowedByAPIKeyGroup(ctx, account) {
 		return nil, ErrAPIKeyPrimaryGroupRequired
 	}
@@ -484,7 +491,7 @@ func (s *GeminiMessagesCompatService) hydrateSelectedAccount(ctx context.Context
 	if hydrated == nil {
 		return nil, fmt.Errorf("selected gemini account %d not found during hydration", account.ID)
 	}
-	if !accountAllowedByAPIKeyGroup(ctx, hydrated) {
+	if !accountAllowedByAPIKeyGroup(ctx, hydrated) || (s.cfg.SimpleModeGroupIsolationEnabled() && !hydrated.matchesSchedulingGroup(groupID)) {
 		return nil, ErrAPIKeyPrimaryGroupRequired
 	}
 	if s.cfg.SimpleModeGroupIsolationEnabled() && !hydrated.matchesSchedulingGroup(selectionGroupScope(ctx)) {

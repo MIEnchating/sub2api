@@ -121,7 +121,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		}
 	}
 	if err := account.ValidateInitialProxy(); err != nil {
-		return nil, err
+		return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, false)
 	}
 	if !accountAllowedByAPIKeyGroup(ctx, account) {
 		return nil, markOpenAIInitialAdmissionError(denyOpenAITurn("group_membership_changed"))
@@ -886,7 +886,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		// Responses OAuth 与 Chat 兼容入口保持一致：纯文本 system 可以无损提升后删除，
 		// JSON object 模式仍需在 input 中保留 JSON 指令供上游兼容校验。
 		omitPromotedSystemMessages := !readableReplay && !strings.EqualFold(
-			strings.TrimSpace(gjson.GetBytes(body, "text.format.type").String()),
+			requestView.TextFormatType,
 			"json_object",
 		)
 		options := codexOAuthTransformOptions{

@@ -221,7 +221,8 @@ func applyOpenAIReasoningEffortPolicyForRequestWithFields(
 	body []byte,
 	model, reasoningEffort, reasoningEffortTop, outputConfigEffort string,
 ) ([]byte, bool, error) {
-	bindRequestedReasoningEffortWithFields(c, body, strings.TrimSpace(model), reasoningEffort, reasoningEffortTop, outputConfigEffort)
+	requestModel := clientRequestedModel(c, strings.TrimSpace(model))
+	bindRequestedReasoningEffortWithFields(c, body, requestModel, reasoningEffort, reasoningEffortTop, outputConfigEffort)
 	maxEffort, mappings, overLimit, ok := openAIReasoningEffortPolicyForRequest(c, apiKey)
 	if !ok {
 		return body, false, nil
@@ -230,7 +231,7 @@ func applyOpenAIReasoningEffortPolicyForRequestWithFields(
 	if apiKey != nil && effectiveAPIKeyPlatform(c, apiKey) == service.PlatformOpenAI {
 		forced = apiKey.ReasoningEffort
 	}
-	return service.ApplyAPIKeyOpenAIReasoningEffortPolicy(body, forced, maxEffort, mappings, overLimit, clientRequestedModel(c, model))
+	return service.ApplyAPIKeyOpenAIReasoningEffortPolicy(body, forced, maxEffort, mappings, overLimit, requestModel)
 }
 
 func respondOpenAIReasoningEffortPolicyError(c *gin.Context, err error, write func(*gin.Context, int, string, string)) {

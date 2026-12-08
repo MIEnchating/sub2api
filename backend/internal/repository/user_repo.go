@@ -837,6 +837,8 @@ const userLatestUsageQuery = `
 	) AS latest
 `
 
+// Only known usage columns may select an aggregate; arbitrary sort keys retain
+// the existing ID fallback. "total" matches the displayed rolling 30-day cost.
 func (r *userRepository) GetLatestUsedAtByUserIDs(ctx context.Context, userIDs []int64) (map[int64]*time.Time, error) {
 	result := make(map[int64]*time.Time, len(userIDs))
 	if len(userIDs) == 0 {

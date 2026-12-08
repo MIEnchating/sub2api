@@ -51,19 +51,18 @@ func TestGetModelPricing_OllamaCloudRealModelList(t *testing.T) {
 		{"nemotron-3-super", "literal", 0.015e-6, 0.60e-6},
 		{"nemotron-3-nano:30b", "literal", 0.06e-6, 0.24e-6},
 		{"nemotron-3-ultra", "literal", 0.10e-6, 3.00e-6},
-		// --- 与别家同名、复用既有条目的 12 款（本批不改其数值） ---
+		// Shared model names use reviewed exact domestic ledger cards where available.
 		{"glm-5.1", "literal", 1.4e-6, 4.4e-6},
-		{"glm-5.2", "literal", 1.4e-6, 4.4e-6},
-		{"glm-5.3", "literal", 1.4e-6, 4.4e-6},
-		{"glm-5.3-flash", "literal", 0.15e-6, 0.5e-6},
-		{"kimi-k3", "literal", 3e-6, 15e-6},
-		{"kimi-k2.6", "literal", 0.95e-6, 4e-6},
-		// 已知误配：kimi-k2.7-code 经 Contains("kimi-k2") 落 kimi-k2 卡，
-		// 与 Ollama 实收不符 —— 全局按名计费的独立议题，此处仅钉现状防漂移。
-		{"kimi-k2.7-code", "family", 0.56e-6, 2.24e-6},
+		{"glm-5.2", "literal", 8e-06, 2.8e-05},
+		{"glm-5.3", "literal", 8e-06, 2.8e-05},
+		{"glm-5.3-flash", "literal", 8e-07, 2.8e-06},
+		{"kimi-k3", "literal", 2e-05, 0.0001},
+		{"kimi-k2.6", "literal", 6.5e-06, 2.7e-05},
+		// kimi-k2.7-code keeps the existing family fallback; its exact ID is unreviewed.
+		{"kimi-k2.7-code", "family", 6.5e-06, 2.7e-05},
 		{"minimax-m2.7", "literal", 0.30e-6, 1.20e-6},
-		{"minimax-m3", "literal", 0.60e-6, 2.40e-6},
-		{"deepseek-v4.1-flash", "family", 0.15e-6, 0.60e-6}, // HasPrefix("deepseek-") 兜底，恰好同价
+		{"minimax-m3", "literal", 2.1e-06, 8.4e-06},
+		{"deepseek-v4.1-flash", "family", 1e-06, 4e-06}, // HasPrefix("deepseek-") 兜底，恰好同价
 		// 带 tag 名经既有子串规则命中（tag 透明包含，未剥 tag）。
 		{"deepseek-v4-flash:0731", "family", 0.15e-6, 0.60e-6},
 		{"deepseek-v4-pro:0813", "family", 0.66e-6, 1.98e-6},

@@ -287,6 +287,11 @@ func (s *SchedulerSnapshotService) ListSchedulableAccounts(ctx context.Context, 
 		if err != nil {
 			logger.LegacyPrintf("service.scheduler_snapshot", "[Scheduler] cache read failed: bucket=%s err=%v", bucket.String(), err)
 		} else if hit {
+			// A shared-mode instance may have populated this bucket before the
+			// operator enabled isolation. Snapshot rows retain group membership.
+			if s.cfg.SimpleModeGroupIsolationEnabled() {
+				cached = slices.DeleteFunc(cached, func(a Account) bool { return !a.matchesSchedulingGroup(groupID) })
+			}
 			return cached, useMixed, nil
 		}
 	}

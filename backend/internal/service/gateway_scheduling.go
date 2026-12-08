@@ -180,15 +180,6 @@ func (s *GatewayService) selectAccountWithLoadAwareness(ctx context.Context, gro
 	}
 	ctx = s.withGroupContext(ctx, group)
 	ctx = s.withGatewayProfitControlGate(ctx, groupID)
-	ctx, strictPlatform, strictForced, strictErr := s.resolvePlatform(ctx, groupID, group, requestedModel)
-	if strictErr != nil {
-		return nil, strictErr
-	}
-	ctx, err = s.prepareGatewayStrictFailover(ctx, groupID, excludedIDs, requestedModel, strictPlatform, !strictForced && (strictPlatform == PlatformAnthropic || strictPlatform == PlatformGemini))
-	if err != nil {
-		return nil, err
-	}
-
 	ctx, platform, hasForcePlatform, err := s.resolvePlatform(ctx, groupID, group, requestedModel)
 	if err != nil {
 		return nil, err
@@ -199,6 +190,10 @@ func (s *GatewayService) selectAccountWithLoadAwareness(ctx context.Context, gro
 		}
 	}
 
+	ctx, err = s.prepareGatewayStrictFailover(ctx, groupID, excludedIDs, requestedModel, platform, !hasForcePlatform && (platform == PlatformAnthropic || platform == PlatformGemini))
+	if err != nil {
+		return nil, err
+	}
 	// Claude Code 限制可能已将 groupID 解析为 fallback group，
 	// 渠道限制预检查必须在解析出目标平台/账号池与上游模型后执行。
 	if s.checkChannelPricingRestriction(ctx, groupID, requestedModel) {
@@ -1319,7 +1314,7 @@ func (s *GatewayService) listSchedulableAccountsSinglePlatform(ctx context.Conte
 		if platform == PlatformGrok || strings.EqualFold(platform, PlatformGrok) {
 			accounts = s.filterGrokFreeQuotaAccountsForGateway(ctx, accounts)
 		}
-		return accounts, nil
+		return filterPerformanceCandidates(ctx, s.accountRepo, accounts)
 	}
 	var accounts []Account
 	var err error
@@ -1456,7 +1451,10 @@ func (s *GatewayService) gatewaySchedulingPlatformMatchesAccount(ctx context.Con
 // 池请求先按契约共享谓词（含 OpenAI passthrough 例外）拦截跨平台冒领，再复用
 // isModelSupportedByAccountWithContext 保留 Antigravity thinking 后缀、Bedrock
 // 模型解析与 OpenAI 退役订阅模型等平台能力校验；单平台请求保持原语义不变。
-func (s *GatewayService) gatewaySchedulingModelSupported(ctx context.Context, account *Account, requestedModel string) bool {
+func (s *GatewayService) gatewaySchedulingModelSupported(ctx context.Context, account *Account, requestedModel string, groups ...*int64) bool {
+	if len(groups) > 0 {
+		ctx = withSelectionGroupScope(ctx, groups[0])
+	}
 	if account == nil || requestedModel == "" {
 		return true
 	}
@@ -1484,7 +1482,7 @@ func (s *GatewayService) isAccountSchedulableForSelection(account *Account) bool
 }
 
 func (s *GatewayService) isAccountSchedulableForModelSelection(ctx context.Context, account *Account, requestedModel string) bool {
-	if account == nil {
+	if account == nil || !geminiResponsesAccountAllowed(ctx, account) {
 		return false
 	}
 	if !strictFailoverAllows(ctx, account.ID) {
@@ -1930,9 +1928,9 @@ func (s *GatewayService) newSelectionResult(ctx context.Context, account *Accoun
 		Acquired:              acquired,
 		ReleaseFunc:           release,
 		WaitPlan:              waitPlan,
-		PreserveStickyBinding: account.PerformanceTrialDueAt != nil || hydrated.PerformanceTrialDueAt != nil,
 		EffectiveGroup:        effectiveGroup,
 		SelectionCtx:          ctx,
+		PreserveStickyBinding: account.PerformanceTrialDueAt != nil || hydrated.PerformanceTrialDueAt != nil,
 	}), nil
 }
 

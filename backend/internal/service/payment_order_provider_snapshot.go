@@ -143,6 +143,10 @@ func validateProviderSnapshotMetadata(order *dbent.PaymentOrder, providerKey str
 	}
 
 	switch strings.TrimSpace(providerKey) {
+	case payment.TypeBinancePay:
+		if metadata["currency"] != "USDT" || snapshot.MerchantID == "" || metadata["receiver_id"] != snapshot.MerchantID {
+			return fmt.Errorf("binance pay receipt identity mismatch")
+		}
 	case payment.TypeBEpusdt:
 		if metadata["currency"] != snapshot.Currency {
 			return fmt.Errorf("bepusdt currency mismatch")
@@ -152,10 +156,6 @@ func validateProviderSnapshotMetadata(order *dbent.PaymentOrder, providerKey str
 		}
 		if tradeType := metadata["trade_type"]; tradeType != "" && tradeType != order.PaymentType {
 			return fmt.Errorf("bepusdt payment network mismatch")
-		}
-	case payment.TypeBinancePay:
-		if metadata["currency"] != "USDT" || snapshot.MerchantID == "" || metadata["receiver_id"] != snapshot.MerchantID {
-			return fmt.Errorf("binance pay receipt identity mismatch")
 		}
 	case payment.TypeWxpay:
 		if expected := strings.TrimSpace(snapshot.MerchantAppID); expected != "" {

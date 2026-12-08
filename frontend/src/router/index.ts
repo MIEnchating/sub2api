@@ -443,6 +443,12 @@ const routes: RouteRecordRaw[] = [
   },
   { path: '/invoices', redirect: { name: 'UserInvoices' } },
   {
+    path: '/payment/binance',
+    name: 'BinancePayment',
+    component: () => import('@/views/user/BinancePaymentView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: false, requiresPayment: true, title: 'Binance UID', titleKey: 'payment.binancePay.title' }
+  },
+  {
     path: '/payment/qrcode',
     name: 'PaymentQRCode',
     component: () => import('@/views/user/PaymentQRCodeView.vue'),
@@ -607,6 +613,12 @@ const routes: RouteRecordRaw[] = [
       titleKey: 'admin.users.title',
       descriptionKey: 'admin.users.description'
     }
+  },
+  {
+    path: '/admin/media-generation',
+    name: 'AdminMediaGeneration',
+    component: () => import('@/views/admin/MediaGenerationView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, titleKey: 'mediaGeneration.title', descriptionKey: 'mediaGeneration.description' }
   },
   {
     path: '/admin/groups',

@@ -110,7 +110,6 @@ type OpenAIImagesRequest struct {
 	bodyHash           string
 }
 
-// Keep SVG author options separate from the image model and its complexity.
 type OpenAIImagesSVGOptions struct {
 	Model     string `json:"model"`
 	Reasoning *struct {

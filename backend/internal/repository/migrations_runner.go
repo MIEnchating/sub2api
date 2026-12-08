@@ -116,6 +116,10 @@ type renamedMigration struct {
 }
 
 var renamedMigrations = map[string]renamedMigration{
+	"431_reconcile_binance_uid_payment.sql":                 {previousName: "410_binance_uid_payment.sql", fileChecksum: "dce71f522aedfe5c3907b11a63cd69b3ccca53fe1cbe2de634916098c1f34686", checksum: "1086c422d7478d5d9f591d35b882eded7aa2d73bc56f53d14b594952698200ee", equivalent: false},
+	"430_channel_monitor_stream_probe.sql":                  {previousName: "410_channel_monitor_stream_probe.sql", fileChecksum: "8a18b364bc28d67582a5e5736ce15a432ca97d3795e8823764e22b9c3ee82ab2", checksum: "c5d1d683d3d42d6f3630423b380d3db9dccfc64844bca4a3e08292b49727abd9", equivalent: true},
+	"429_qq_bot_group_pets.sql":                             {previousName: "383_qq_bot_group_pets.sql", fileChecksum: "d1b85ec3dd2e3ccd97f9aba9cb3477d3303b62828a13f2d1e0d3fe1c1597221c", checksum: "a7a608bd84d6195622cf6b42f65eca174d648048ae2f2da3edd5d0980f00ce45", equivalent: true},
+	"428_qq_bot_periodic_growth_window.sql":                 {previousName: "382_qq_bot_periodic_growth_window.sql", fileChecksum: "20dca2bba102152e052506490bbb2898a0bfd8dcf891dd4ba8fcfca5cb6c9e5d", checksum: "42b5031b7b796c83553ab8dad993a8fa2958f452fb22568e722c62452d183d0c", equivalent: true},
 	"421_ollama_cloud_channel_monitor_provider.sql":         {previousName: "243_ollama_cloud_channel_monitor_provider.sql", fileChecksum: "71bbc7247112b678a35bfd10b21cbbe8f1e28bfd5053ebe9d723f268fc312a9e", checksum: "6d5c11e66f256cda8bd9faa0ae57cf30f06f62beb9341490a54e81e93c81cf5c", equivalent: true},
 	"422_oauth_initial_proxy_fence.sql":                     {previousName: "406_oauth_initial_proxy_fence.sql", fileChecksum: "26a8a4bb19f2066e8ca372ef530055d80d7378fc5a846d8d7ffb959491aaab90", checksum: "b027621b40237875921bb47f0eceec3c051ea60478c151199df5a78335c03dab", equivalent: true},
 	"423_oauth_initial_proxy_reservations.sql":              {previousName: "407_oauth_initial_proxy_reservations.sql", fileChecksum: "eba6f4ebf0f5ba8afce89128d34974fbd194207594276a3732858e630793cad5", checksum: "67bc75a5d1cab580dab8542fafb8186948d33c3ed1d7625ad87e0de8748b1a5c", equivalent: true},

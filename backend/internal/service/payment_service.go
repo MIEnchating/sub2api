@@ -70,11 +70,11 @@ func generateRandomString(n int) string {
 
 type CreateOrderRequest struct {
 	BinancePayRate  string
-	binancePayQuote *BinancePaymentDetails
 	USDTProviderID  int64
 	USDTNetwork     string
 	USDTRate        string
 	usdtQuote       *USDTOrderDetails
+	binanceQuote    *BinancePaymentQuote
 	CouponID        int64
 	couponQuote     *CouponQuote
 	UserID          int64

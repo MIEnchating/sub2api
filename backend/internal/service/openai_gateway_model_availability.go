@@ -100,6 +100,7 @@ func (s *OpenAIGatewayService) DiagnoseModelAvailabilityForPlatform(
 			if !accountAllowedByAPIKeyGroup(ctx, &accounts[i]) {
 				continue
 			}
+			diag.HasAccountsInPool = true
 			if isRetiredOpenAISubscriptionModel(&accounts[i], resolveOpenAIAccountUpstreamModelForRequest(&accounts[i], requestedModel, false)) {
 				diag.HasRetiredSubscriptionModel = true
 			}

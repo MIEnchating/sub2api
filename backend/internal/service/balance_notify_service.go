@@ -380,8 +380,9 @@ func (s *BalanceNotifyService) sendBalanceLowEmails(parent context.Context, reci
 		displayName = userEmail
 	}
 	const sourceType = "balance_low"
-	sourceID := strconv.FormatInt(userID, 10)
+	// Deduction crossings have their own identity; rejection reminders stay daily.
 	reminderKey := balanceLowReminderKey(deductionKey)
+	sourceID := strconv.FormatInt(userID, 10)
 	delivery := &NotificationEmailService{settingRepo: s.settingRepo}
 	subject := fmt.Sprintf("[%s] 余额不足提醒 / Balance Low Alert", sanitizeEmailHeader(siteName))
 	body := s.buildBalanceLowEmailBody(html.EscapeString(displayName), balance, threshold, html.EscapeString(siteName), rechargeURL)

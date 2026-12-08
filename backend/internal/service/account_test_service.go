@@ -508,9 +508,6 @@ func (s *AccountTestService) TestAccountConnection(c *gin.Context, accountID int
 		if !IsInitialStaticProxy(account.Proxy, time.Now()) || account.Proxy.URL() != boundURL {
 			return s.sendErrorAndEnd(c, ErrOAuthInitialProxyUnavailable.Error())
 		}
-		if account.IsExcelBPSEnabled() || account.AuthConnectionID != "" || account.HasManagedOpenAIConnections() {
-			return s.sendErrorAndEnd(c, ErrOAuthInitialProxyRouteConflict.Error())
-		}
 	}
 	if expected, ok := ctx.Value(oauth429ExecutionKey{}).(*oauth429Execution); ok {
 		if account.ID != expected.AccountID || !OAuth429RequestModelSupported(account, modelID, expected.Endpoint, expected.CompactModel) || ResolveOAuth429TargetModel(account, modelID, expected.Endpoint, expected.CompactModel) != expected.Model || account.IsCredentialShadow() || account.IsSIWCEnabled() || account.IsExcelBPSEnabled() || account.IsPrismBrowserEnabledForModel(modelID) || isOpenAIImageModel(expected.Model) {
@@ -519,6 +516,28 @@ func (s *AccountTestService) TestAccountConnection(c *gin.Context, accountID int
 	}
 	if isIntelligenceAccountTest(ctx) && (!account.IntelligenceMonitoringEligible(time.Now()) || !account.SupportsIntelligenceModel(modelID)) {
 		return s.sendErrorAndEnd(c, "Account is unavailable for intelligence monitoring on this text model")
+	}
+	// The admin URL is not an inference capability. Select the same durable
+	// registration as Responses before inspecting protocol flags or credentials.
+	// Unsupported managed modes must fail closed instead of probing the parent.
+	if account.Platform == PlatformOpenAI {
+		gateway := s.openaiGatewayService
+		if gateway == nil {
+			gateway = &OpenAIGatewayService{}
+		}
+		probeRequest := c.Request.Clone(ctx)
+		if probeRequest.URL == nil {
+			// Background quality jobs carry headers/context without an HTTP URL.
+			probeRequest.URL = &url.URL{}
+		}
+		probeCtx := &gin.Context{Request: probeRequest}
+		probeCtx.Request.URL.Path = "/v1/responses"
+		model := firstNonEmptyString(modelID, openai.DefaultTestModel)
+		selected, err := gateway.prepareAuthConnection(ctx, probeCtx, account, account, model)
+		if err != nil {
+			return s.sendErrorAndEnd(c, err.Error())
+		}
+		account = selected
 	}
 	bindAccountTestPlatform(c, account)
 	if usage, ok := ctx.Value(accountTestUsageKey{}).(*accountTestUsageCollector); ok {
@@ -571,6 +590,9 @@ func (s *AccountTestService) TestAccountConnection(c *gin.Context, accountID int
 	}
 
 	// 按入站协议分流的多协议供应商（国产厂商等）：按账号协议选测试路径。
+	if account.IsOllamaCloud() {
+		return s.testOllamaCloudAccountConnection(c, account, modelID, prompt)
+	}
 	if account.RoutesProtocolByInbound() {
 		switch account.GetAPIProtocol() {
 		case APIProtocolAdaptive:
@@ -1418,7 +1440,7 @@ func (s *AccountTestService) testOpenAIAccountConnection(c *gin.Context, account
 		}
 		// Only an actual own-credential OAuth response can count toward rule
 		// cleanup. BPS, SIWC, borrowed credentials and acquisition failures do not.
-		if resp.StatusCode == http.StatusUnauthorized && isOAuth && credentialAccount.ID == account.ID && authToken != "" && req.Header.Get("Authorization") == "Bearer "+authToken && !IsAstraSourceAcquisition(ctx) && !aiRecoveryProbe {
+		if resp.StatusCode == http.StatusUnauthorized && account.AuthConnectionID == "" && isOAuth && credentialAccount.ID == account.ID && authToken != "" && req.Header.Get("Authorization") == "Bearer "+authToken && !IsAstraSourceAcquisition(ctx) && !aiRecoveryProbe {
 			if options, ok := pelicanTestOptionsFromContext(ctx); ok && options.directOAuth401 != nil && options.nativeOAuthTransport != nil && *options.nativeOAuthTransport {
 				*options.directOAuth401 = true
 				if options.directOAuthRevoked401 != nil {
@@ -1427,7 +1449,7 @@ func (s *AccountTestService) testOpenAIAccountConnection(c *gin.Context, account
 			}
 		}
 		// 401 Unauthorized: 标记账号为永久错误
-		if resp.StatusCode == http.StatusUnauthorized && s.accountRepo != nil && !IsAstraSourceAcquisition(ctx) && !aiRecoveryProbe && !IsGatewayAccountTest(ctx) {
+		if resp.StatusCode == http.StatusUnauthorized && account.AuthConnectionID == "" && s.accountRepo != nil && !IsAstraSourceAcquisition(ctx) && !aiRecoveryProbe && !IsGatewayAccountTest(ctx) {
 			errMsg := fmt.Sprintf("Authentication failed (401): %s", string(body))
 			if !isOAuth429Execution(ctx) {
 				_ = s.setAccountTestError(ctx, account.ID, errMsg)
@@ -1694,7 +1716,9 @@ func (s *AccountTestService) observeGrokTestResponse(ctx context.Context, accoun
 	case http.StatusForbidden:
 		cooldown, reason = 30*time.Minute, "grok entitlement or subscription tier denied"
 	default:
-		if resp.StatusCode >= 500 {
+		// The opt-out mirrors the gateway path: only a bare 5xx (server class)
+		// skips the default pause; other classified 5xx bodies keep it.
+		if resp.StatusCode >= 500 && (decision.Class != GrokFailureServer || !account.SkipGrokServerErrorPause()) {
 			cooldown, reason = 2*time.Minute, "grok upstream temporary error"
 		}
 	}

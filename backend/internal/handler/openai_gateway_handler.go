@@ -273,18 +273,11 @@ func admitOpenAIWSTurn(
 		return nil, false, err
 	}
 	userRelease, err := waitOpenAIWSUserGroupSlot(h, ctx, c, userID, maxConcurrency, groupID, groupMax)
-	userAcquired := err == nil
 	if err != nil {
 		if reservation != nil {
 			reservation.Release()
 		}
 		return nil, false, err
-	}
-	if !userAcquired {
-		if reservation != nil {
-			reservation.Release()
-		}
-		return nil, false, nil
 	}
 	return sync.OnceFunc(func() {
 		if userRelease != nil {
@@ -4822,7 +4815,8 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 
 		// WebSocket 首包可能很大，hash 必须在 hooks 外算成字符串，避免 AfterTurn 闭包保活请求体。
 		requestPayloadHash = service.HashUsageRequestPayload(wsFirstMessage)
-		if preemptCtx, cleanupPreempt, armed := h.gatewayService.BeginOpenAIWSIngressSessionPreemptionWithClient(ctx, c, account, wsFirstMessage, wsConn); armed {
+		if preemptCtx, cleanupPreempt, armed := h.gatewayService.BeginOpenAIWSIngressSessionPreemptionWithClient(wsAttemptCtx, c, account, wsFirstMessage, wsConn); armed {
+			wsAttemptCtx = preemptCtx
 			ctx = preemptCtx
 			wsAttemptCtx = preemptCtx
 			if compositePoolAttemptPolicyApplies(c, apiKey) {

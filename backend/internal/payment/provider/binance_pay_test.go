@@ -22,21 +22,22 @@ import (
 
 func binanceTestProvider(t *testing.T) *BinancePay {
 	t.Helper()
-	b, err := NewBinancePay("1", map[string]string{"apiKey": "test-key", "secretKey": "test-secret", "receiverId": "123", "amountPrefix": "1"})
+	b, err := NewBinancePay("1", map[string]string{"apiKey": "test-key", "secretKey": "test-secret", "receiverId": "123"})
 	require.NoError(t, err)
 	return b
 }
 
 func TestBinanceReceiptMatching(t *testing.T) {
 	now := time.Now().Truncate(time.Millisecond)
-	order := payment.OrderQueryRequest{Amount: "10.00012345", CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Minute)}
-	valid := binanceReceipt{OrderType: "C2C", TransactionID: "receipt-1", TransactionTime: now.UnixMilli(), Amount: "10.00012345", Currency: "USDT"}
+	order := payment.OrderQueryRequest{Reference: "S2fixture", Amount: "10.00", CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Minute)}
+	valid := binanceReceipt{OrderID: "123456789012345678", Note: "S2fixture", OrderType: "C2C", TransactionID: "receipt-1", TransactionTime: now.UnixMilli(), Amount: "10.00", Currency: "USDT"}
 	valid.ReceiverInfo.BinanceID = "123"
 	for _, test := range []struct {
 		name   string
 		mutate func(*binanceReceipt)
 	}{
-		{"sent", func(r *binanceReceipt) { r.Amount = "-10.00012345" }},
+		{"other same-amount order", func(r *binanceReceipt) { r.Note = "S2another" }},
+		{"sent", func(r *binanceReceipt) { r.Amount = "-10.00" }},
 		{"wrong token", func(r *binanceReceipt) { r.Currency = "USDC" }},
 		{"holding", func(r *binanceReceipt) { r.OrderType = "C2C_HOLDING" }},
 		{"refund", func(r *binanceReceipt) { r.OrderType = "PAY_REFUND" }},
@@ -45,8 +46,8 @@ func TestBinanceReceiptMatching(t *testing.T) {
 		{"missing id", func(r *binanceReceipt) { r.TransactionID = "" }},
 		{"old", func(r *binanceReceipt) { r.TransactionTime = order.CreatedAt.Add(-time.Millisecond).UnixMilli() }},
 		{"late", func(r *binanceReceipt) { r.TransactionTime = order.ExpiresAt.Add(time.Millisecond).UnixMilli() }},
-		{"one unit short", func(r *binanceReceipt) { r.Amount = "10.00012344" }},
-		{"one unit extra", func(r *binanceReceipt) { r.Amount = "10.00012346" }},
+		{"one unit short", func(r *binanceReceipt) { r.Amount = "9.99" }},
+		{"one unit extra", func(r *binanceReceipt) { r.Amount = "10.01" }},
 		{"invalid amount", func(r *binanceReceipt) { r.Amount = "NaN" }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -61,6 +62,22 @@ func TestBinanceReceiptMatching(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, payment.ProviderStatusPaid, got.Status)
 	require.Equal(t, "receipt-1", got.TradeNo)
+	noNote := valid
+	noNote.Note = ""
+	unreferenced, err := matchBinanceReceipt([]binanceReceipt{noNote}, "123", order)
+	require.NoError(t, err)
+	require.Equal(t, payment.ProviderStatusPaid, unreferenced.Status)
+	require.Empty(t, unreferenced.Metadata["payment_reference"])
+	require.NotEmpty(t, unreferenced.Metadata["transaction_time_ms"])
+	claimQuery := order
+	claimQuery.BinanceOrderID = "123456789012345678"
+	claimed, err := matchBinanceReceipt([]binanceReceipt{noNote}, "123", claimQuery)
+	require.NoError(t, err)
+	require.Equal(t, claimQuery.BinanceOrderID, claimed.Metadata["verified_binance_order_id"])
+	claimQuery.BinanceOrderID = "999999999999999999"
+	rejected, err := matchBinanceReceipt([]binanceReceipt{noNote}, "123", claimQuery)
+	require.NoError(t, err)
+	require.Equal(t, payment.ProviderStatusPending, rejected.Status)
 	second := valid
 	second.TransactionID = "receipt-2"
 	_, err = matchBinanceReceipt([]binanceReceipt{valid, second}, "123", order)
@@ -91,7 +108,7 @@ func TestBinanceSignedReadOnlyRequestsAndCache(t *testing.T) {
 			fmt.Fprint(w, `{"uid":123}`)
 		case "/sapi/v1/pay/transactions":
 			historyCalls.Add(1)
-			fmt.Fprintf(w, `{"code":"000000","success":true,"data":[{"orderType":"C2C","transactionId":"tx","transactionTime":%d,"amount":"10.00012345","currency":"USDT","receiverInfo":{"binanceId":"123"}}]}`, now)
+			fmt.Fprintf(w, `{"code":"000000","success":true,"data":[{"orderType":"C2C","note":"S2fixture","transactionId":"tx","transactionTime":%d,"amount":"10.00","currency":"USDT","receiverInfo":{"binanceId":"123"}}]}`, now)
 		default:
 			t.Errorf("unexpected endpoint %s", r.URL.Path)
 			http.NotFound(w, r)
@@ -102,7 +119,7 @@ func TestBinanceSignedReadOnlyRequestsAndCache(t *testing.T) {
 	checkout, err := b.CreatePayment(context.Background(), payment.CreatePaymentRequest{LocalOrderID: 42})
 	require.NoError(t, err)
 	require.Equal(t, "/payment/binance?order_id=42", checkout.PayURL)
-	order := payment.OrderQueryRequest{Amount: "10.00012345", CreatedAt: time.UnixMilli(now - 10000), ExpiresAt: time.UnixMilli(now + 10000)}
+	order := payment.OrderQueryRequest{Reference: "S2fixture", Amount: "10.00", CreatedAt: time.UnixMilli(now - 10000), ExpiresAt: time.UnixMilli(now + 10000)}
 	for range 2 {
 		got, err := b.QueryPaymentOrder(context.Background(), order)
 		require.NoError(t, err)
@@ -193,4 +210,23 @@ func TestBinancePaginationDoesNotSkipSameTimestamp(t *testing.T) {
 	budget = 1
 	_, err = b.readReceiptWindow(context.Background(), 100, 102, &budget)
 	require.ErrorContains(t, err, "safe query limit")
+}
+
+// Historical eight-decimal reservations and new two-decimal reference orders
+// must remain distinct while sharing the permanent receipt replay guard.
+func TestBinanceLegacyAndReferenceAmountsRemainDistinct(t *testing.T) {
+	now := time.Now().Truncate(time.Millisecond)
+	legacy := payment.OrderQueryRequest{Amount: "10.00123456", CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Minute)}
+	row := binanceReceipt{OrderType: "C2C", TransactionID: "legacy-receipt", TransactionTime: now.UnixMilli(), Amount: legacy.Amount, Currency: "USDT"}
+	row.ReceiverInfo.BinanceID = "123"
+	result, err := matchBinanceReceipt([]binanceReceipt{row}, "123", legacy)
+	require.NoError(t, err)
+	require.Equal(t, payment.ProviderStatusPaid, result.Status)
+	modern := payment.OrderQueryRequest{Reference: "S2new", Amount: "10.00", CreatedAt: legacy.CreatedAt, ExpiresAt: legacy.ExpiresAt}
+	result, err = matchBinanceReceipt([]binanceReceipt{row}, "123", modern)
+	require.NoError(t, err)
+	require.NotEqual(t, payment.ProviderStatusPaid, result.Status)
+	modern.Amount = legacy.Amount
+	_, err = matchBinanceReceipt([]binanceReceipt{row}, "123", modern)
+	require.Error(t, err, "reference orders must never accept a historical sub-cent allocation")
 }

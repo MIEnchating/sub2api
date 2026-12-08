@@ -55,10 +55,10 @@ func DefaultModelIDsForPlatform(platform string) []string {
 		return claude.DefaultModelIDs()
 	case PlatformGrok:
 		return xai.DefaultModelIDs()
-	case PlatformOpenCodeGo:
-		return DefaultOpenCodeGoModelIDs()
 	case PlatformOllamaCloud:
 		return DefaultOllamaCloudModelIDs()
+	case PlatformOpenCodeGo:
+		return DefaultOpenCodeGoModelIDs()
 	case PlatformTypeSafe:
 		return []string{"jev-latest"}
 	case PlatformComposite:

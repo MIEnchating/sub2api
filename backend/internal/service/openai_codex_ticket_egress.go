@@ -270,9 +270,8 @@ func (s *OpenAIGatewayService) stickBoundCodexTicketRequest(req *http.Request, a
 	if ticket == nil {
 		return req
 	}
-	boundAstra := ticket.Length == 780 && s.UnifiedAstraTicketsEnabled(req.Context())
 	ctx := req.Context()
-	if boundAstra {
+	if ticket.Length == 780 && s.UnifiedAstraTicketsEnabled(ctx) {
 		ctx = context.WithValue(ctx, boundAstraTicketContextKey{}, true)
 	}
 	req = req.WithContext(WithHTTPUpstreamProfile(ctx, HTTPUpstreamProfileOpenAIHarvest))
@@ -344,8 +343,8 @@ func (s *OpenAIGatewayService) pinCodexTicketEgressFromHeader(ctx context.Contex
 	if err := validateOpenAIIPv6Route(account, proxyURL); err != nil {
 		return "", noop, err
 	}
-	if account.RequireInitialProxy() && h.Get(openAICodexTurnStateHeader) != "" {
-		return "", noop, ErrOAuthInitialProxyRouteConflict
+	if account.RequireInitialProxy() {
+		return openAIAccountProxyURL(account), noop, account.ValidateInitialProxy()
 	}
 	ticket := s.boundCodexTicketFromHeader(ctx, h, account)
 	if ticket == nil {
@@ -367,7 +366,7 @@ func (s *OpenAIGatewayService) pinCodexTicketEgressFromHeader(ctx context.Contex
 func (s *OpenAIGatewayService) pinStoredCodexTicketEgress(ctx context.Context, account *Account, ticket *openAICodexTicket, proxyURL string) (string, func(), error) {
 	noop := func() {}
 	if account.RequireInitialProxy() {
-		return "", noop, ErrOAuthInitialProxyRouteConflict
+		return openAIAccountProxyURL(account), noop, account.ValidateInitialProxy()
 	}
 	if s.accountRepo != nil && ticket != nil && ticket.AccountID > 0 {
 		a, err := s.accountRepo.GetByID(ctx, ticket.AccountID)

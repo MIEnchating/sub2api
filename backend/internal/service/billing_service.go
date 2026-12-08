@@ -97,6 +97,7 @@ type BillingCache interface {
 
 // ModelPricing 模型价格配置（per-token价格，与LiteLLM格式一致）
 type ModelPricing struct {
+	domesticLedgerModel                string
 	UltrafastMultiplier                float64
 	InputPricePerToken                 float64 // 每token输入价格 (USD)
 	InputPricePerTokenPriority         float64 // priority service tier 下每token输入价格 (USD)
@@ -335,9 +336,10 @@ func isDeepSeekProModel(model string) bool {
 
 // BillingService 计费服务
 type BillingService struct {
-	cfg            *config.Config
-	pricingService *PricingService
-	fallbackPrices map[string]*ModelPricing // 硬编码回退价格
+	cfg                    *config.Config
+	pricingService         *PricingService
+	fallbackPrices         map[string]*ModelPricing // 硬编码回退价格
+	domesticFallbackPrices map[string]*ModelPricing // 精确 API ID；旧订阅别名继续使用原回退表
 
 	// fallbackWarnSeen 记录已打过 fallback 警告日志的(已小写化)模型名,
 	// 让 "[Billing] Using fallback pricing" 每个模型每进程最多打一条,
@@ -1252,11 +1254,18 @@ func (s *BillingService) initFallbackPricing() {
 		LongContextInputMultiplier:    2,
 		LongContextOutputMultiplier:   2,
 	}
+	s.domesticFallbackPrices = make(map[string]*ModelPricing, len(domesticPricingDefaults))
+	for model := range domesticPricingDefaults {
+		s.domesticFallbackPrices[model] = domesticDefaultBillingPricing(model)
+	}
 }
 
 // getFallbackPricing 根据模型系列获取回退价格
 func (s *BillingService) getFallbackPricing(model string) *ModelPricing {
 	modelLower := normalizeAntigravityClaudeTierAlias(strings.ToLower(model))
+	if pricing := s.domesticFallbackPrices[modelLower]; pricing != nil {
+		return pricing
+	}
 	if isGPTImage26Model(modelLower) {
 		p := openAIGPTImage25FallbackPricing
 		return &ModelPricing{
@@ -1786,12 +1795,13 @@ func (s *BillingService) getModelPricingAtOnce(model string, pricingAt time.Time
 			price1h := litellmPricing.CacheCreationInputTokenCostAbove1hr
 			enableBreakdown := price1h > 0 && price1h > price5m
 			return s.applyModelSpecificPricingPolicyEx(model, &ModelPricing{
+				domesticLedgerModel:                litellmPricing.domesticLedgerModel,
 				priceOverrides:                     litellmPricing.priceOverrides,
 				InputPricePerToken:                 litellmPricing.InputCostPerToken,
 				InputPricePerTokenPriority:         litellmPricing.InputCostPerTokenPriority,
 				OutputPricePerToken:                litellmPricing.OutputCostPerToken,
 				OutputPricePerTokenPriority:        litellmPricing.OutputCostPerTokenPriority,
-				CacheCreationPriceExplicit:         (openai.IsGPT6SolOrLunaModelSpelling(model) || openai.IsGPT61SolModelSpelling(model) || openai.IsGPT61TerraModelSpelling(model) || normalizeOpenAIGPT62Model(model) != "") && litellmPricing.CacheCreationInputTokenCostExplicit,
+				CacheCreationPriceExplicit:         (litellmPricing.domesticLedgerModel != "" || openai.IsGPT6SolOrLunaModelSpelling(model) || openai.IsGPT61SolModelSpelling(model) || openai.IsGPT61TerraModelSpelling(model) || normalizeOpenAIGPT62Model(model) != "") && litellmPricing.CacheCreationInputTokenCostExplicit,
 				CacheCreation12hPricePerToken:      litellmPricing.CacheCreationInputTokenCost12h,
 				CacheCreationPricePerToken:         litellmPricing.CacheCreationInputTokenCost,
 				CacheCreationPricePerTokenPriority: litellmPricing.CacheCreationInputTokenCostPriority,
@@ -2341,6 +2351,11 @@ func (s *BillingService) applyModelSpecificPricingPolicyEx(model string, pricing
 		inputPrice, outputPrice, cacheReadPrice := deepseekFlashOffPeakInputPrice, deepseekFlashOffPeakOutputPrice, deepseekFlashOffPeakCacheRead
 		if isDeepSeekProModel(model) {
 			inputPrice, outputPrice, cacheReadPrice = deepseekProOffPeakInputPrice, deepseekProOffPeakOutputPrice, deepseekProOffPeakCacheRead
+		}
+		if pricing.domesticLedgerModel != "" {
+			if baseline := domesticDefaultPricing(pricing.domesticLedgerModel); baseline != nil {
+				inputPrice, outputPrice, cacheReadPrice = baseline.InputCostPerToken, baseline.OutputCostPerToken, baseline.CacheReadInputTokenCost
+			}
 		}
 		if !cloned.priceOverrides.input {
 			cloned.InputPricePerToken = inputPrice

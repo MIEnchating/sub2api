@@ -31,6 +31,7 @@ export interface DefaultSubscriptionSetting {
 // ── 平台限额类型 ──────────────────────────────────────────────────
 /** 可设置默认限额的平台：平台清单中的全部具体平台（与后端 AllowedQuotaPlatforms 同源）。 */
 export type PlatformType = AccountPlatform
+export const QUOTA_PLATFORMS = listPlatformIds()
 export type QuotaWindowType = "daily" | "weekly" | "monthly"
 
 /** 单平台三档限额；null = 不限制，undefined = 未填（等价 null） */
@@ -40,9 +41,13 @@ export interface PlatformQuotaLimits {
   monthly: number | null
 }
 
-/** 全平台默认限额 map（key = PlatformType） */
-export type DefaultPlatformQuotasMap = Partial<Record<PlatformType, PlatformQuotaLimits>>
-
+/**
+ * 全平台默认限额 map（key = PlatformType）。
+ * 可能额外含后端新加、前端尚未收录的平台 key：整体替换语义下 normalize/sanitize
+ * 必须原样保留这些 key，否则一次保存就会静默删除该平台的默认配额。
+ */
+export type DefaultPlatformQuotasMap = Partial<Record<PlatformType, PlatformQuotaLimits>> &
+  Record<string, PlatformQuotaLimits | undefined>
 
 export type SchedulingThresholdPlatformType =
   | "openai"

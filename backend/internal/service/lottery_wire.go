@@ -27,5 +27,6 @@ func ProvideAdminService(
 	}
 	impl.lottery = lottery
 	impl.openAIImportChecks = importChecks
+	impl.billingService = pricing
 	return s
 }

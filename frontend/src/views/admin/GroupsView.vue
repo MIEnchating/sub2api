@@ -4027,6 +4027,7 @@
       width="wide"
       @close="closeCompositeRoutesModal"
     >
+      <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.compositeAccountPool" :user-id="authStore.user?.id" />
       <div class="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)]">
         <section class="min-w-0">
           <div class="mb-3 flex items-center justify-between gap-3">
@@ -4416,6 +4417,7 @@ import NativeCNPlatformsNotice from '@/components/common/NativeCNPlatformsNotice
 import QwenPlatformNotice from '@/components/common/QwenPlatformNotice.vue'
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { useRoute } from "vue-router";
 import { useAppStore } from "@/stores/app";
 import { useAuthStore } from "@/stores/auth";
 import { useOnboardingStore } from "@/stores/onboarding";
@@ -7255,6 +7257,25 @@ const saveSortOrder = async () => {
   }
 };
 
+const mediaEntryRoute = useRoute();
+const openMediaGroupEntry = async () => {
+  if (!mediaEntryRoute) return;
+  const editID = Number(mediaEntryRoute.query.edit);
+  if (Number.isSafeInteger(editID) && editID > 0) {
+    try {
+      await handleEdit(await adminAPI.groups.getById(editID));
+    } catch {
+      appStore.showError(t("mediaGeneration.loadFailed"));
+    }
+    return;
+  }
+  if (mediaEntryRoute.query.create_media === 'video') {
+    createForm.platform = 'openai';
+    createForm.allow_image_generation = true;
+    openCreateModal();
+  }
+};
+
 onMounted(() => {
   loadGroups();
   if (!authStore.isSimpleMode) {
@@ -7262,7 +7283,9 @@ onMounted(() => {
     loadModelAllowlistCandidates("create", 0, createForm.platform);
   }
   document.addEventListener("click", handleClickOutside);
+  void openMediaGroupEntry();
 });
+watch(() => [mediaEntryRoute?.query.edit, mediaEntryRoute?.query.create_media], openMediaGroupEntry);
 
 onUnmounted(() => {
   document.removeEventListener("click", handleClickOutside);

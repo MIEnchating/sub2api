@@ -884,7 +884,7 @@ func TestExpireTimedOutOrdersKeepsOrderPendingWhenUpstreamQueryFails(t *testing.
 		Save(ctx)
 	require.NoError(t, err)
 
-	createOrder := func(outTradeNo string, expiresAt time.Time) *dbent.PaymentOrder {
+	createOrder := func(outTradeNo string, paymentType string, expiresAt time.Time) *dbent.PaymentOrder {
 		order, err := client.PaymentOrder.Create().
 			SetUserID(user.ID).
 			SetUserEmail(user.Email).
@@ -894,7 +894,7 @@ func TestExpireTimedOutOrdersKeepsOrderPendingWhenUpstreamQueryFails(t *testing.
 			SetFeeRate(0).
 			SetRechargeCode("RC-" + outTradeNo).
 			SetOutTradeNo(outTradeNo).
-			SetPaymentType(payment.TypeAlipay).
+			SetPaymentType(paymentType).
 			SetPaymentTradeNo("").
 			SetOrderType(payment.OrderTypeBalance).
 			SetStatus(OrderStatusPending).
@@ -905,17 +905,24 @@ func TestExpireTimedOutOrdersKeepsOrderPendingWhenUpstreamQueryFails(t *testing.
 		require.NoError(t, err)
 		return order
 	}
-	justTimedOut := createOrder("sub2_expire_query_failed_recent", time.Now().Add(-time.Minute))
-	longTimedOut := createOrder("sub2_expire_query_failed_old", time.Now().Add(-paymentExpiryQueryRetryWindow-time.Minute))
+	justTimedOut := createOrder("sub2_expire_query_failed_recent", payment.TypeAlipay, time.Now().Add(-time.Minute))
+	longTimedOut := createOrder("sub2_expire_query_failed_old", payment.TypeAlipay, time.Now().Add(-paymentExpiryQueryRetryWindow-time.Minute))
 
+	usdtOrder := createOrder("sub2_binance_expiry", payment.TypeBinancePay, time.Now().Add(-time.Minute))
 	registry := payment.NewRegistry()
 	provider := &paymentOrderLifecycleQueryProvider{queryErr: errors.New("read: connection reset by peer")}
 	registry.Register(provider)
+	binance := &paymentOrderLifecycleQueryProvider{key: payment.TypeBinancePay, queryErr: provider.queryErr}
+	registry.Register(binance)
 	svc := &PaymentService{entClient: client, registry: registry, providersLoaded: true}
 
 	expired, err := svc.ExpireTimedOutOrders(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 1, expired)
+	require.Equal(t, 2, expired)
+	require.Equal(t, 1, binance.queryCalls)
+	expiredUSDT, err := client.PaymentOrder.Get(ctx, usdtOrder.ID)
+	require.NoError(t, err)
+	require.Equal(t, OrderStatusExpired, expiredUSDT.Status)
 	require.Zero(t, provider.cancelCalls, "an order whose upstream status is unknown must not be closed upstream")
 
 	reloaded, err := client.PaymentOrder.Get(ctx, justTimedOut.ID)

@@ -164,7 +164,7 @@ func (s *PaymentService) confirmPayment(ctx context.Context, oid int64, tradeNo 
 		return fmt.Errorf("invalid paid amount from provider: %v", paid)
 	}
 	amountMatches := math.Abs(paid-o.PayAmount) <= paymentAmountToleranceForCurrency(PaymentOrderCurrency(o))
-	if pk == payment.TypeBEpusdt {
+	if pk == payment.TypeBEpusdt || pk == payment.TypeBinancePay {
 		currency := PaymentOrderCurrency(o)
 		paidMinor, paidErr := payment.AmountToMinorUnit(strconv.FormatFloat(paid, 'f', -1, 64), currency)
 		expectedMinor, expectedErr := payment.AmountToMinorUnit(strconv.FormatFloat(o.PayAmount, 'f', -1, 64), currency)
@@ -178,7 +178,10 @@ func (s *PaymentService) confirmPayment(ctx context.Context, oid int64, tradeNo 
 		return fmt.Errorf("amount mismatch: expected %s, got %s", strconv.FormatFloat(o.PayAmount, 'f', -1, 64), strconv.FormatFloat(paid, 'f', -1, 64))
 	}
 	if pk == payment.TypeBinancePay {
-		if err := s.claimBinanceReceipt(ctx, o, tradeNo); err != nil {
+		if err := validateBinanceReceipt(o, metadata); err != nil {
+			return err
+		}
+		if err := s.claimBinanceReceiptWithMetadata(ctx, o, tradeNo, metadata); err != nil {
 			return err
 		}
 	}

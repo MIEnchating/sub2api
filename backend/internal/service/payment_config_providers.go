@@ -163,7 +163,7 @@ var providerPendingOrderProtectedConfigFields = map[string]map[string]struct{}{
 	payment.TypeStripe:      {"secretkey": {}, "webhooksecret": {}, "currency": {}},
 	payment.TypeAirwallex:   {"clientid": {}, "apikey": {}, "webhooksecret": {}, "apibase": {}, "accountid": {}, "currency": {}},
 	payment.TypeBinanceUSDT: {"apikey": {}, "secretkey": {}, "receiverid": {}, "networks": {}},
-	payment.TypeBinancePay:  {"apikey": {}, "secretkey": {}, "receiverid": {}, "amountprefix": {}},
+	payment.TypeBinancePay:  {"apikey": {}, "secretkey": {}, "receiverid": {}, "amountprefix": {}, "currency": {}, "receivelink": {}},
 }
 
 func isSensitiveProviderConfigField(providerKey, fieldName string) bool {
@@ -203,6 +203,11 @@ func (s *PaymentConfigService) countPendingOrders(ctx context.Context, providerI
 			paymentorder.ProviderInstanceIDEQ(strconv.FormatInt(providerInstanceID, 10)),
 			paymentorder.Or(
 				paymentorder.StatusIn(pendingOrderStatuses...),
+				paymentorder.And(
+					paymentorder.ProviderKeyEQ(payment.TypeBinancePay),
+					paymentorder.StatusIn(OrderStatusExpired, OrderStatusCancelled),
+					paymentorder.CreatedAtGTE(time.Now().Add(-23*time.Hour)),
+				),
 				// Keep the original EasyPay instance while confirmation is
 				// recoverable; deleting it would strand a paid expired order.
 				paymentorder.And(
@@ -241,11 +246,17 @@ var validProviderKeys = map[string]bool{
 }
 
 func (s *PaymentConfigService) CreateProviderInstance(ctx context.Context, req CreateProviderInstanceRequest) (*dbent.PaymentProviderInstance, error) {
+	if req.ProviderKey == payment.TypeBinancePay {
+		// New UID receivers must select a fiat protocol explicitly. Historical
+		// USDT receivers remain readable and manageable through the update path.
+		currency, err := payment.NormalizePaymentCurrency(req.Config["currency"])
+		if err != nil || strings.TrimSpace(req.Config["currency"]) == "" || currency == "USDT" {
+			return nil, infraerrors.BadRequest("VALIDATION_ERROR", "Binance UID pricing currency must be an explicit fiat currency")
+		}
+		req.RefundEnabled, req.AllowUserRefund = false, false
+	}
 	if req.ProviderKey == payment.TypeBEpusdt && (req.RefundEnabled || req.AllowUserRefund) {
 		return nil, infraerrors.BadRequest("VALIDATION_ERROR", "bepusdt refunds are not supported")
-	}
-	if req.ProviderKey == payment.TypeBinancePay {
-		return nil, infraerrors.BadRequest("PAYMENT_METHOD_UNAVAILABLE", "Binance UID transfers are no longer available; use on-chain USDT")
 	}
 	if req.ProviderKey == payment.TypeBinanceUSDT {
 		req.RefundEnabled, req.AllowUserRefund = false, false
@@ -307,6 +318,13 @@ func validateProviderRequest(providerKey, name, supportedTypes string) error {
 		for _, method := range splitTypes(supportedTypes) {
 			if !payment.IsBEpusdtTradeType(method) {
 				return infraerrors.BadRequest("VALIDATION_ERROR", fmt.Sprintf("unsupported bepusdt payment network: %s", method))
+			}
+		}
+	}
+	if providerKey == payment.TypeBinancePay {
+		for _, method := range splitTypes(supportedTypes) {
+			if method != payment.TypeBinancePay {
+				return infraerrors.BadRequest("VALIDATION_ERROR", "Binance UID only supports binance_pay")
 			}
 		}
 	}
@@ -415,6 +433,13 @@ func (s *PaymentConfigService) UpdateProviderInstance(ctx context.Context, id in
 	}
 	if req.MethodFeeRates != nil {
 		if err := validateProviderMethodFeeRatesUpdate(current.ProviderKey, nextSupportedTypes, req.MethodFeeRates, current.MethodFeeRates); err != nil {
+			return nil, err
+		}
+	}
+	if current.ProviderKey == payment.TypeBinancePay {
+		disabled := false
+		req.RefundEnabled, req.AllowUserRefund = &disabled, &disabled
+		if err := validateProviderRequest(current.ProviderKey, current.Name, nextSupportedTypes); err != nil {
 			return nil, err
 		}
 	}

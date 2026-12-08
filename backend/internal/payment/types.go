@@ -273,14 +273,16 @@ type MerchantIdentityProvider interface {
 // OrderQueryProvider supports reconciliation without an upstream merchant order.
 type OrderQueryRequest struct {
 	// Fresh requires a new upstream read before an explicit cancellation.
-	Fresh      bool
-	ReceiverID string
-	Network    string
-	Address    string
-	OrderID    string
-	Amount     string
-	CreatedAt  time.Time
-	ExpiresAt  time.Time
+	Fresh          bool
+	ReceiverID     string
+	Network        string
+	Address        string
+	OrderID        string
+	Amount         string
+	CreatedAt      time.Time
+	ExpiresAt      time.Time
+	BinanceOrderID string
+	Reference      string
 }
 type OrderQueryProvider interface {
 	QueryPaymentOrder(context.Context, OrderQueryRequest) (*QueryOrderResponse, error)

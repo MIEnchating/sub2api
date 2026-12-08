@@ -392,6 +392,9 @@ func TestUpstreamBillingProbeAdaptiveCNUsesChatProtocolBaseURL(t *testing.T) {
 
 // Scenario: ollama_cloud adaptive 账号配置 api_base_urls[chat_completions] 时，
 // 探测 base 与出站 base 同源（读分协议地址，而非 legacy credentials.base_url）。
+
+// Scenario: ollama_cloud adaptive 账号配置 api_base_urls[chat_completions] 时，
+// 探测 base 与出站 base 同源（读分协议地址，而非 legacy credentials.base_url）。
 func TestUpstreamBillingProbeAdaptiveOllamaCloudUsesChatProtocolBaseURL(t *testing.T) {
 	account := &Account{
 		ID:          19,
@@ -421,8 +424,9 @@ func TestUpstreamBillingProbeAdaptiveOllamaCloudUsesChatProtocolBaseURL(t *testi
 
 	require.NoError(t, err)
 	require.Equal(t, UpstreamBillingProbeStatusOK, snapshot.Status)
-	require.NotEmpty(t, upstream.requests)
+	require.Len(t, upstream.requests, 2)
 	require.Equal(t, "https://chat.example/v1/sub2api/billing", upstream.requests[0].URL.String())
+	require.Contains(t, upstream.requests[1].URL.String(), "https://chat.example/v1/usage?")
 }
 
 func TestUpstreamBillingProbeSyncsResolvedRateForAllAPIKeyPlatforms(t *testing.T) {

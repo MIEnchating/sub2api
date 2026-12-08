@@ -4,6 +4,9 @@ export interface CodexModelsManifestResult {
   responseBytes: number
 }
 
+// The browser requests a version whose catalog includes GPT-6.2 Astra.
+export const OPENAI_CODEX_CATALOG_CLIENT_VERSION = '0.166.0'
+
 function normalizeCodexBaseUrl(baseUrl: string): string {
   const fallback = typeof window !== 'undefined' ? window.location.origin : ''
   const value = (baseUrl.trim() || fallback).replace(/\/+$/, '')

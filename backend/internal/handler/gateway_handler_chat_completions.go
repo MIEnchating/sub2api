@@ -641,6 +641,8 @@ func (h *GatewayHandler) chatCompletions(c *gin.Context, probe *service.GroupPro
 			})
 		}
 
+		// 池委派 OpenAI 网关链的结果按 OpenAI 口径入账（见 submitDelegatedOpenAIUsage）。
+
 		if err != nil {
 			var failoverErr *service.UpstreamFailoverError
 			if errors.As(err, &failoverErr) {

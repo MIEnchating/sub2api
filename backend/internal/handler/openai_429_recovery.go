@@ -136,6 +136,10 @@ func (b *openAI429Recovery) afterFailure(ctx context.Context, account *service.A
 		logLimit = limit
 	}
 	if !b.deadline.IsZero() {
+		requestCap := counts[account.ID] + b.remaining
+		if logLimit < 0 || requestCap < logLimit {
+			logLimit = requestCap
+		}
 		remaining := max(time.Until(b.deadline), 0)
 		if budgetRemaining == 0 || remaining < budgetRemaining {
 			budgetRemaining = remaining

@@ -245,6 +245,15 @@ func TestProbeOpenAIAPIKeyResponsesSupportSkipsForcedModes(t *testing.T) {
 	}
 }
 
+// failingMarkerRepo 使协议 marker 落标（UpdateExtra）返回错误，用于断言失败会产生
+// 可观测信号。
+
+// TestProbeOpenAIAPIKeyResponsesSupportMarkerPersistFailureLogsWarning 评审证伪回归：
+// 协议 marker 落标失败必须有可观测信号。此前 _ = UpdateExtra 把错误完全吞掉——
+// 协议更新「成功」而旧 force_responses / auto marker 静默残留，且没有任何日志。
+// 注意：ollama_cloud / CN 的请求路由以 credentials.api_protocol 为权威（探针 Extra
+// 不得带偏协议决策），因此本修复锁的是可观测性，不是路由正确性。
+
 func TestDecideResponsesProbeSupport(t *testing.T) {
 	fnCall := []byte(`{"output":[{"type":"reasoning"},{"type":"function_call","name":"probe_ping"}]}`)
 	reasoningOnly := []byte(`{"output":[{"type":"reasoning"}]}`)

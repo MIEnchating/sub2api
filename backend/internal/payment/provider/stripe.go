@@ -41,6 +41,9 @@ func NewStripe(instanceID string, config map[string]string) (*Stripe, error) {
 	if len(currency) != 3 {
 		return nil, fmt.Errorf("stripe config currency must be a 3-letter ISO currency code")
 	}
+	if currency == "USDT" {
+		return nil, fmt.Errorf("USDT is only supported by the Binance UID provider")
+	}
 	cfg["currency"] = currency
 	return &Stripe{
 		instanceID: instanceID,

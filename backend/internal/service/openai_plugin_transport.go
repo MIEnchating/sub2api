@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -45,9 +46,9 @@ func (s *OpenAIGatewayService) doOpenAIUpstream(request *http.Request, proxyURL 
 		if err := account.ValidateInitialProxy(); err != nil {
 			return nil, err
 		}
-		if request.Header.Get(openAICodexTurnStateHeader) != "" || account.AuthConnectionID != "" || account.HasManagedOpenAIConnections() {
-			return nil, ErrOAuthInitialProxyRouteConflict
-		}
+		// Native turn-state belongs to this OAuth session. Keep the saved exit;
+		// it does not opt this request into the independent harvest route.
+		proxyURL = openAIAccountProxyURL(account)
 	}
 	if err := verifyDeepseekFileDestination(request.Context(), s.cache, account, request.URL); err != nil {
 		return nil, &deepseekDestinationError{err}
@@ -204,6 +205,29 @@ func (s *AccountTestService) doOpenAIAccountTestUpstream(
 		return nil, err
 	}
 	gateway := s.openaiGatewayService
+	if account.RequireInitialProxy() {
+		if err := account.ValidateInitialProxy(); err != nil {
+			return nil, err
+		}
+		proxyURL = openAIAccountProxyURL(account)
+	}
+	if gateway != nil && gateway.excelOAuthReauth != nil {
+		if err := gateway.excelOAuthReauth.validateAuthConnectionPolicy(request.Context(), account); err != nil {
+			return nil, err
+		}
+	}
+	if account.AuthConnectionID != "" {
+		if gateway == nil || gateway.excelOAuthReauth == nil {
+			return nil, fmt.Errorf("authorization connection service unavailable")
+		}
+		// Reuse the production final send fence after all preparation/waits;
+		// managed grants cannot enter legacy ticket or plugin restoration.
+		resp, err := gateway.doOpenAIUpstream(request, proxyURL, account)
+		if err == nil && resp != nil && resp.StatusCode == http.StatusUnauthorized {
+			_ = gateway.excelOAuthReauth.FailAuthConnection(request.Context(), account, resp.StatusCode)
+		}
+		return resp, err
+	}
 	if account.OpenAIRequestProxyEnabled() {
 		if account.AuthConnectionID != "" || account.IsManagedIPv6Bound() {
 			return nil, errOpenAIRequestProxyUnavailable

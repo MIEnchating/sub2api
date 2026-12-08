@@ -64,3 +64,26 @@ func TestGrowthChallengeProgress(t *testing.T) {
 		require.Equal(t, tc.label, label)
 	}
 }
+
+// Preview and settlement must agree when a task is recreated after binding.
+func TestGrowthBindingActivationWindowAppliesToPreviewAndSettlement(t *testing.T) {
+	start := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name                    string
+		from                    *time.Time
+		boundInWindow, eligible bool
+	}{
+		{"legacy", nil, false, true},
+		{"binding predates recreated task", &start, false, false},
+		{"binding after activation", &start, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := growthProgress{boundInWindow: tc.boundInWindow}
+			task := GrowthTask{Kind: "binding", Target: 1, ProgressFrom: tc.from}
+			preview, _ := p.task(task)
+			settlement, _, _ := p.taskProgress(task)
+			require.Equal(t, tc.eligible, preview)
+			require.Equal(t, tc.eligible, settlement)
+		})
+	}
+}

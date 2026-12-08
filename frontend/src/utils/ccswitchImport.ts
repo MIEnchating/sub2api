@@ -112,6 +112,9 @@ export function buildCcSwitchImportDeeplink(input: CcSwitchImportDeeplinkInput):
   }
 
   if (config.app === 'codex') {
+    const transport = input.clientType === 'codex-http' || input.clientType === 'codex-websocket'
+      ? `supports_websockets = ${input.clientType === 'codex-websocket'}\n`
+      : ''
     // Embed TOML rather than a query parameter: service_tier is a root setting.
     // CC Switch v4.0.25 still drops this field from imported TOML; its
     // deeplink/codex_link.rs whitelist uses ROW_TOP_FIELDS + CODEX_EXCLUSIVE_TOP.
@@ -120,9 +123,6 @@ export function buildCcSwitchImportDeeplink(input: CcSwitchImportDeeplinkInput):
     // ChatGPT token, and a missing stored key skips the model_catalog_url fetch,
     // leaving the model picker empty. CC Switch refills this value with apiKey.
     const model = escapeTomlBasicString(config.model ?? OPENAI_CODEX_MODEL)
-    const transport = input.clientType === 'codex-http' || input.clientType === 'codex-websocket'
-      ? `supports_websockets = ${input.clientType === 'codex-websocket'}\n`
-      : ''
     const toml = `model_provider = "sub2api"
 model = "${model}"
 review_model = "${model}"

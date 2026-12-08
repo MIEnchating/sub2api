@@ -870,6 +870,11 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 		version := account.UpdatedAt
 		expectedUpdatedAt = &version
 	}
+	if account.Platform == PlatformOllamaCloud && input.Type != "" && input.Type != AccountTypeAPIKey {
+		return nil, errors.New("ollama_cloud accounts only support apikey credentials")
+	}
+	// B2-③ 保存期无价门禁的触发判定快照：必须在应用本次请求的变更之前采集。
+
 	if err := validateGatewayAccountUpdate(account, input); err != nil {
 		return nil, err
 	}
@@ -1329,6 +1334,7 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 	}
 	// Retire account-owned harvest proxies even when only another field was edited.
 	delete(account.Extra, OpenAICodexTicketHarvestProxyIDsExtraKey)
+	account.Extra = StripRetiredAccountExtra(account.Extra)
 
 	if err := validateExcelBPS403RecoveryExtra(account.Extra); err != nil {
 		return nil, err

@@ -273,6 +273,10 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
 	var resp *payment.QueryOrderResponse
 	if contextual, ok := prov.(payment.OrderQueryProvider); ok {
 		query := payment.OrderQueryRequest{OrderID: o.OutTradeNo, Amount: payment.FormatAmountForCurrency(o.PayAmount, PaymentOrderCurrency(o)), CreatedAt: o.CreatedAt, ExpiresAt: o.ExpiresAt}
+		if d := PaymentOrderBinanceDetails(o); d != nil {
+			query.Amount = d.ExactAmount
+			query.Reference = d.Reference
+		}
 		if usdt != nil {
 			query.Fresh = opts.freshUSDTRead
 			query.ReceiverID = psOrderProviderSnapshot(o).MerchantID
@@ -287,6 +291,10 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
 	finishProviderCall()
 	if err != nil || resp == nil {
 		slog.Warn("query upstream failed", "orderID", o.ID, "error", err)
+		// USDT checkouts retain their original deadline and reconciliation rules.
+		if prov.ProviderKey() == payment.TypeBinancePay || prov.ProviderKey() == payment.TypeBinanceUSDT {
+			return ""
+		}
 		return checkPaidResultQueryFailed
 	}
 	if resp == nil {
@@ -332,6 +340,12 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
 		}
 	}
 	if resp.Status == payment.ProviderStatusPaid {
+		if prov.ProviderKey() == payment.TypeBinancePay {
+			if err := normalizeBinanceSettlement(o, resp); err != nil {
+				slog.Warn("Binance UID receipt does not match order", "orderID", o.ID, "error", err)
+				return checkPaidResultQueryFailed
+			}
+		}
 		if !isValidProviderAmount(resp.Amount) {
 			s.writeAuditLog(ctx, o.ID, "PAYMENT_INVALID_AMOUNT", prov.ProviderKey(), map[string]any{
 				"expected": o.PayAmount,
@@ -356,7 +370,7 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
 		}
 		if err := s.HandlePaymentNotification(ctx, &payment.PaymentNotification{TradeNo: notificationTradeNo, OrderID: o.OutTradeNo, Amount: resp.Amount, Status: payment.ProviderStatusSuccess, Metadata: resp.Metadata}, prov.ProviderKey()); err != nil {
 			slog.Error("fulfillment failed during checkPaid", "orderID", o.ID, "error", err)
-			if isEasyPay {
+			if isEasyPay || prov.ProviderKey() == payment.TypeBinancePay {
 				// Invalid identity/amount and failed local persistence must remain
 				// eligible for reconciliation, never count as a recovered payment.
 				return ""

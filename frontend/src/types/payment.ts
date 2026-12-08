@@ -170,6 +170,8 @@ export interface PaymentOrder {
   binance_pay?: {
     receiver_id: string
     exact_amount: string
+ reference?: string
+ receive_link?: string
     cny_amount?: string
     cny_pay_amount?: string
     rate?: string

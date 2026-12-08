@@ -2406,7 +2406,8 @@ func (s *OpenAIGatewayService) newOpenAIStreamFailoverErrorWithModel(
 		(!failoverErr.IsOpenAICapacityShed() || openAICapacityShedAllowsSameAccountRetry(failoverErr.UpstreamRetryAfter)) &&
 		((len(payload) == 0 && (strings.HasPrefix(message, "OpenAI stream disconnected before completion") ||
 			message == "OpenAI stream ended before a terminal event")) ||
-			(statusCode == http.StatusServiceUnavailable && failoverErr.RequestScopedTransient)) {
+			(statusCode == http.StatusServiceUnavailable && failoverErr.RequestScopedTransient &&
+				openAICapacityShedAllowsSameAccountRetry(failoverErr.UpstreamRetryAfter))) {
 		failoverErr.preserveOpenAIOAuthBinding()
 	}
 	failoverErr = failoverErr.WithGrokForbiddenPolicy(account)

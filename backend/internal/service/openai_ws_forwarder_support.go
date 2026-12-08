@@ -789,6 +789,9 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 	if (primaryOnly && !s.openAIAccountMatchesRequestGroup(ctx, account, groupID)) || (s.cfg.SimpleModeGroupIsolationEnabled() && !account.matchesSchedulingGroup(groupID)) {
 		return 0, nil, "", nil
 	}
+	if s.cfg.SimpleModeGroupIsolationEnabled() && !account.matchesSchedulingGroup(groupID) {
+		return 0, nil, "", nil
+	}
 	// OAuth/SetupToken continuation state lives on the WSv2 session and cannot
 	// survive an HTTP fallback. Official API-key Responses HTTP requests are
 	// different: previous_response_id is supported by the provider and scoped to
@@ -843,6 +846,10 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 			latest, latestErr = s.schedulerSnapshot.GetAccount(ctx, account.ID)
 		default:
 			latest, latestErr = s.accountRepo.GetByID(ctx, account.ID)
+		}
+		if errors.Is(latestErr, ErrAccountNotFound) {
+			_ = store.DeleteResponseAccount(ctx, derefGroupID(groupID), responseID)
+			return 0, nil, "", nil
 		}
 		if latestErr != nil {
 			if errors.Is(latestErr, ErrAccountNotFound) {
@@ -911,19 +918,6 @@ func previousResponseOwnerPermanentlyUnusable(ctx context.Context, account *Acco
 
 // HasPreviousResponseBinding 报告 previous_response_id 是否仍绑定到某个账号（不校验
 // 账号当前是否可用）。供 composite 池守卫区分「归属账号暂时不可用」与「无归属」。
-func (s *OpenAIGatewayService) HasPreviousResponseBinding(ctx context.Context, groupID *int64, previousResponseID string) bool {
-	responseID := strings.TrimSpace(previousResponseID)
-	if s == nil || responseID == "" {
-		return false
-	}
-	store := s.getOpenAIWSStateStore()
-	if store == nil {
-		return false
-	}
-	accountID, err := store.GetResponseAccount(ctx, derefGroupID(groupID), responseID)
-	return err == nil && accountID > 0
-}
-
 func classifyOpenAIWSAcquireError(err error) string {
 	if err == nil {
 		return "acquire_conn"

@@ -813,19 +813,13 @@
               </GroupOptionItem>
             </template>
           </Select>
-          <fieldset v-if="!publicSettingsLoading && multiGroupEnabled" class="mt-3 space-y-2" data-testid="key-additional-groups">
-            <legend class="input-label">{{ t('keys.additionalGroups') }}</legend>
-            <p class="input-hint">{{ t('keys.multiGroupHint') }}</p>
-            <div class="max-h-48 space-y-2 overflow-y-auto">
-              <label v-for="option in groupOptions.filter(item => item.value !== null && item.value !== formData.group_id && item.value !== formData.fallback_group_id)"
-                :key="String(option.value)" class="flex items-center gap-2 text-sm">
-                <FormInput v-model="formData.group_ids" type="checkbox" :value="option.value" :disabled="!formData.group_ids.includes(Number(option.value)) && selectedFormGroupIDs().length >= 20" />
-                <GroupBadge :name="option.label" :platform="option.platform"
-                  :subscription-type="option.subscriptionType" :rate-multiplier="option.rate"
-                  :user-rate-multiplier="option.userRate" />
-              </label>
-            </div>
-          </fieldset>
+          <KeyAdditionalGroups
+            v-if="!publicSettingsLoading && multiGroupEnabled"
+            v-model="formData.group_ids"
+            :groups="groups.filter(g => g.id !== formData.fallback_group_id)"
+            :primary-group-id="formData.group_id"
+            :user-rates="userGroupRates"
+          />
           <p v-if="!multiGroupEnabled" class="input-hint" data-testid="key-single-group-hint">{{ t('keys.singleGroupHint') }}</p>
         </div>
 
@@ -1560,7 +1554,7 @@
       @close="closeCodexQuickConfigModal"
     />
 
-    <!-- CCS Client Selection Dialog for Antigravity -->
+    <!-- CC Switch import options -->
     <BaseDialog
       :show="pendingCcsRow !== null"
       :title="t(selectingCodexTransport ? 'keys.ccsClientSelect.transportTitle' : 'keys.ccsClientSelect.title')"
@@ -1750,6 +1744,7 @@ import { keysAPI, authAPI, usageAPI, userGroupsAPI } from '@/api'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import BulkEditKeysModal from '@/components/keys/BulkEditKeysModal.vue'
+import KeyAdditionalGroups from '@/components/keys/KeyAdditionalGroups.vue'
 import ApiKeyModelPolicyDialog from '@/components/admin/user/ApiKeyModelPolicyDialog.vue'
 import { useAuthStore } from '@/stores/auth'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
@@ -2097,7 +2092,6 @@ const closeOneTimeKey = () => {
   pendingCcsRow.value = null;
   showUseKeyModal.value = false;
   showCodexQuickConfigModal.value = false;
-  showCcsClientSelect.value = false;
   copiedKeyId.value = null;
 };
 const regenerateKey = async () => {
@@ -2123,10 +2117,19 @@ const showDeleteDialog = ref(false);
 const showResetQuotaDialog = ref(false);
 const showResetRateLimitDialog = ref(false);
 const showUseKeyModal = ref(false);
-const showCcsClientSelect = ref(false);
 const showColumnDropdown = ref(false);
 const pendingCcsRow = ref<ApiKey | null>(null);
 const selectedKey = ref<ApiKey | null>(null);
+const selectingCodexTransport = computed(() => pendingCcsRow.value?.group?.platform === 'openai')
+const ccsClientOptions = computed(() => selectingCodexTransport.value
+  ? [
+      { clientType: 'codex-http', icon: 'terminal', label: 'codexHttp' },
+      { clientType: 'codex-websocket', icon: 'terminal', label: 'codexWebSocket' }
+    ] as const
+  : [
+      { clientType: 'claude', icon: 'terminal', label: 'claudeCode' },
+      { clientType: 'gemini', icon: 'sparkles', label: 'geminiCli' }
+    ] as const)
 const selectedCodexQuickConfigPlatform = computed(() => {
   const platform = selectedKey.value?.group?.platform
   return isCodexQuickConfigPlatform(platform) ? platform : null
@@ -2170,18 +2173,6 @@ const dropdownPosition = ref<{
 const groupButtonRefs = ref<Map<string, HTMLElement>>(new Map());
 let abortController: AbortController | null = null;
 
-const selectingCodexTransport = computed(() => pendingCcsRow.value?.group?.platform === 'openai')
-const ccsClientOptions = computed(() => selectingCodexTransport.value
-  ? [
-      { clientType: 'codex-http', icon: 'terminal', label: 'codexHttp' },
-      { clientType: 'codex-websocket', icon: 'terminal', label: 'codexWebSocket' }
-    ] as const
-  : [
-      { clientType: 'claude', icon: 'terminal', label: 'claudeCode' },
-      { clientType: 'gemini', icon: 'sparkles', label: 'geminiCli' }
-    ] as const)
-
-// Get the currently selected key for group change
 const selectedKeyForGroup = computed(() => {
   if (groupSelectorKeyId.value === null) return null;
   return apiKeys.value.find((k) => k.id === groupSelectorKeyId.value) || null;
@@ -3163,7 +3154,6 @@ const importToCcswitch = (row: ApiKey) => {
   // For antigravity platform, show client selection dialog
   if (platform === "antigravity" || platform === "openai") {
     pendingCcsRow.value = row;
-    showCcsClientSelect.value = true;
     return;
   }
 
@@ -3208,12 +3198,10 @@ const handleCcsClientSelect = (clientType: CcSwitchClientType) => {
   if (pendingCcsRow.value) {
     executeCcsImport(pendingCcsRow.value, clientType);
   }
-  showCcsClientSelect.value = false;
   pendingCcsRow.value = null;
 };
 
 const closeCcsClientSelect = () => {
-  showCcsClientSelect.value = false;
   pendingCcsRow.value = null;
 };
 

@@ -387,7 +387,7 @@ func normalizeURLs(raw []string) ([]string, error) {
 }
 
 func (m *Manager) run(ctx context.Context, action string, next saved) error {
-	if err := waitAstraLock(ctx, m.astraGate.TryLock); err != nil {
+	if err := waitReloadLock(ctx, m.astraGate.TryLock); err != nil {
 		return err
 	}
 	defer m.astraGate.Unlock()
@@ -843,7 +843,7 @@ func (m *Manager) control(ctx context.Context, method, path, secret string, payl
 	return nil
 }
 func (m *Manager) reload(ctx context.Context, b []byte, secret string) error {
-	if err := waitAstraLock(ctx, m.astraGate.TryLock); err != nil {
+	if err := waitReloadLock(ctx, m.astraGate.TryLock); err != nil {
 		return err
 	}
 	defer m.astraGate.Unlock()

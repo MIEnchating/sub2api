@@ -31,7 +31,7 @@ func ResponsesToChatCompletions(resp *ResponsesResponse, model string) *ChatComp
 		ServiceTier: resp.ServiceTier,
 	}
 
-	var contentText string
+	var contentParts []string
 	var refusalText string
 	var reasoningText string
 	var toolCalls []ChatToolCall
@@ -52,7 +52,7 @@ func ResponsesToChatCompletions(resp *ResponsesResponse, model string) *ChatComp
 						}
 					}
 					if part.Text != "" {
-						contentText += part.Text
+						contentParts = append(contentParts, part.Text)
 						textRuneOffset += len([]rune(part.Text))
 					}
 				case part.Type == "refusal" && part.Refusal != "":
@@ -94,8 +94,8 @@ func ResponsesToChatCompletions(resp *ResponsesResponse, model string) *ChatComp
 	if len(annotations) > 0 {
 		msg.Annotations = annotations
 	}
-	if contentText != "" {
-		raw, _ := json.Marshal(contentText)
+	if len(contentParts) > 0 {
+		raw, _ := json.Marshal(strings.Join(contentParts, ""))
 		msg.Content = raw
 	}
 	if reasoningText != "" {

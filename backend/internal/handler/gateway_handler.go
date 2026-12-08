@@ -1173,6 +1173,11 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 			if selection.ProfitGateActive() && !selection.PreserveStickyBinding {
 				attemptedAccountIDs = append(attemptedAccountIDs, account.ID)
 			}
+			// 池请求的 attempt 局部 ctx 携带选中平台（不写回 c.Request）：forward 内的
+			// 渠道定价作用域与计费 QuotaPlatform 跟随实际平台，对齐 OpenAI 池 attempt 语义。
+			if isPoolRequest {
+				requestCtx = compositePoolAttemptContext(requestCtx, account)
+			}
 			canCrossFamilyDispatch := compositeOrPoolDispatchActive(isPoolRequest, schedAPIKey)
 			// 记录 Forward 前已写入字节数，Forward 后若增加则说明 SSE 内容已发，禁止 failover
 			if truePassthrough && c.Writer.Written() {
@@ -1265,11 +1270,11 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 			if accountReleaseFunc != nil {
 				accountReleaseFunc()
 			}
-			if service.IsUpstreamModerationDenied(err) {
-				return
-			}
 			if delegated {
 				h.recordDelegatedCyberPolicyIfMarked(c, currentAPIKey, account, currentSubscription, reqModel, err != nil, attemptBody, clientRequestedUsageFields(c, billingChannelMapping, reqModel, ""))
+			}
+			if service.IsUpstreamModerationDenied(err) {
+				return
 			}
 
 			// 提交 usage 记录。成功路径与"流中断但 Forward 已观测到 usage 的部分结果"
@@ -1332,6 +1337,8 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				if err == nil {
 					service.ConfirmGroupRouteServed(c.Request.Context(), currentAPIKey)
 				}
+				// 池请求按选中平台计量 user×platform 配额（attempt ctx 携带 resolved
+				// 平台）；非池保持准入语义不变。
 				quotaPlatform := service.QuotaPlatform(c.Request.Context(), currentAPIKey)
 				if isPoolAttempt {
 					quotaPlatform = service.QuotaPlatform(attemptPolicy.AttemptCtx, currentAPIKey)

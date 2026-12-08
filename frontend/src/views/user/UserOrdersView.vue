@@ -23,7 +23,8 @@
       <OrderTable v-if="orders.length || !loadError" :orders="orders" :loading="loading">
         <template #actions="{ row }">
           <div class="flex items-center gap-2">
-            <button
+            <RouterLink v-if="row.payment_type === 'binance_pay'" :to="{ path: '/payment/binance', query: { order_id: String(row.id) } }" class="text-xs text-primary-600 dark:text-primary-400">{{ t('payment.binancePay.openOrder') }}</RouterLink>
+                        <button
               v-if="isUSDTMethod(row.payment_type)"
               type="button"
               @click="usdtOrder = row"

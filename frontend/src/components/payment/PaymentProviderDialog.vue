@@ -128,6 +128,14 @@
 
 
       <p v-if="form.provider_key === 'binance_usdt'" class="rounded-lg bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">{{ t('admin.settings.payment.usdtSafetyHint') }}</p>
+      <div v-if="form.provider_key === 'binance_pay'" class="space-y-2 rounded-lg bg-amber-50 p-4 dark:bg-amber-950">
+        <div class="flex items-center gap-2">
+          <span class="text-sm font-medium">{{ t('admin.settings.payment.providerBinancePay') }}</span>
+          <NewFeatureBadge v-if="userId != null" :notice-id="NEW_FEATURE_NOTICES.binanceUIDPayment" :user-id="userId" />
+        </div>
+        <p class="text-sm leading-relaxed">{{ t('admin.settings.payment.binancePayHint') }}</p>
+      </div>
+
       <!-- Config fields -->
       <div class="border-t border-gray-200 pt-4 dark:border-dark-700">
         <div class="mb-3 flex items-center gap-2">

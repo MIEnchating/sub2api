@@ -11,14 +11,22 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestCreateProviderInstanceRejectsRetiredBinanceUID(t *testing.T) {
-	svc := &PaymentConfigService{}
-	_, err := svc.CreateProviderInstance(context.Background(), CreateProviderInstanceRequest{
-		ProviderKey: payment.TypeBinancePay,
-		Name:        "Legacy UID",
-	})
-	require.Error(t, err)
-	require.Equal(t, "PAYMENT_METHOD_UNAVAILABLE", infraerrors.FromError(err).Reason)
+func TestCreateProviderInstanceRejectsIncompleteBinanceUID(t *testing.T) {
+	for _, config := range []map[string]string{
+		nil,
+		{"receiverId": "1234", "apiKey": "synthetic", "secretKey": "synthetic"},
+		{"currency": "USDT", "amountPrefix": "0.01"},
+		{"currency": "INVALID"},
+	} {
+		svc := &PaymentConfigService{}
+		_, err := svc.CreateProviderInstance(context.Background(), CreateProviderInstanceRequest{
+			ProviderKey: payment.TypeBinancePay,
+			Name:        "Legacy UID",
+			Config:      config,
+		})
+		require.Error(t, err)
+		require.Equal(t, "VALIDATION_ERROR", infraerrors.FromError(err).Reason)
+	}
 }
 
 func TestPaymentConfigKeepsLegacyUIDManageableButNotAvailable(t *testing.T) {
@@ -54,6 +62,9 @@ func TestPaymentConfigKeepsLegacyUIDManageableButNotAvailable(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, limits, 1)
 	require.Equal(t, payment.TypeBinanceUSDT, limits[0].PaymentType)
+	require.Equal(t, "CNY", limits[0].Currency, "checkout limits describe the CNY input, before conversion to on-chain USDT")
+	require.Equal(t, 10.0, limits[0].SingleMin)
+	require.Equal(t, 100.0, limits[0].SingleMax)
 
 	name := "Archived UID receiver"
 	updated, err := svc.UpdateProviderInstance(ctx, legacy.ID, UpdateProviderInstanceRequest{
@@ -68,4 +79,16 @@ func TestPaymentConfigKeepsLegacyUIDManageableButNotAvailable(t *testing.T) {
 	instances, err := svc.ListProviderInstancesWithConfig(ctx)
 	require.NoError(t, err)
 	require.Len(t, instances, 2)
+}
+
+func TestCreateProviderInstanceAllowsExplicitFiatBinanceUIDDraft(t *testing.T) {
+	client := newPaymentConfigServiceTestClient(t)
+	svc := &PaymentConfigService{entClient: client}
+	instance, err := svc.CreateProviderInstance(t.Context(), CreateProviderInstanceRequest{
+		ProviderKey: payment.TypeBinancePay, Name: "UID draft", Config: map[string]string{"currency": "CNY"},
+	})
+	require.NoError(t, err)
+	require.False(t, instance.Enabled)
+	require.False(t, instance.RefundEnabled)
+	require.False(t, instance.AllowUserRefund)
 }

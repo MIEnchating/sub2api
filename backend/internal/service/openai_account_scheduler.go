@@ -1039,7 +1039,10 @@ func (s *defaultOpenAIAccountScheduler) selectBySessionHash(
 		return nil, false, nil
 	}
 	if compatible, reason := s.isAccountRequestCompatibleReason(ctx, account, req); !compatible {
-		if openAICompositePoolActive(ctx) && (reason == "model_not_supported" || reason == "account_model_not_owned") {
+		// A pool account can lose a model mapping temporarily. Keep its session
+		// binding for recovery while selecting another eligible account.
+		if openAICompositePoolActive(ctx) && s.service.openAIAccountMatchesRequestGroup(ctx, account, req.GroupID) &&
+			(reason == "model_not_supported" || reason == "account_model_not_owned") {
 			return nil, false, nil
 		}
 		if reason != openAIProfitFilterReasonThreshold && reason != openAIProfitFilterReasonInvalidAccountRate {
@@ -4435,24 +4438,4 @@ func calcLoadSkewByMoments(sum float64, sumSquares float64, count int) float64 {
 		variance = 0
 	}
 	return math.Sqrt(variance)
-}
-
-func openAIStickyAccountMatchesGroup(account *Account, groupID *int64) bool {
-	if account == nil {
-		return false
-	}
-	if groupID == nil {
-		return len(account.AccountGroups) == 0 && len(account.GroupIDs) == 0
-	}
-	for _, accountGroupID := range account.GroupIDs {
-		if accountGroupID == *groupID {
-			return true
-		}
-	}
-	for _, accountGroup := range account.AccountGroups {
-		if accountGroup.GroupID == *groupID {
-			return true
-		}
-	}
-	return false
 }

@@ -1908,6 +1908,8 @@ func (s *GatewayService) InvalidateAvailableModelsCache(groupID *int64, platform
 	s.modelCatalogMu.Lock()
 	defer s.modelCatalogMu.Unlock()
 	s.modelsListGeneration++
+	// composite 归属缓存与模型列表共用 modelsListCache：账号 mapping / 白名单变更时
+	// 一并失效，配置变更立即生效而不必等 TTL。
 	s.invalidateCompositeModelOwnershipCache(groupID)
 
 	normalizedPlatform := strings.TrimSpace(platform)

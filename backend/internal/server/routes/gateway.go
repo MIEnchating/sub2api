@@ -1,13 +1,14 @@
 package routes
 
 import (
+	"errors"
 	"fmt"
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requesttiming"
 	"net/http"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
-	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/Wei-Shaw/sub2api/internal/handler"
 	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
@@ -84,7 +85,7 @@ func RegisterGatewayRoutes(
 
 	endpointNorm := handler.InboundEndpointMiddleware()
 	upstreamErrorRetry := middleware.UpstreamErrorRetry(settingService)
-	compositeTarget := compositeTargetPlatformMiddleware(compositeResolver)
+	compositeTarget := compositeTargetPlatformMiddleware(compositeResolver, h.Gateway.GeminiResponsesContinuationOwner)
 	compositeGeminiTarget := compositeGeminiTargetPlatformMiddleware(compositeResolver)
 
 	// 未分组 Key 拦截中间件（按协议格式区分错误响应）
@@ -131,6 +132,10 @@ func RegisterGatewayRoutes(
 	groupAntiDistillation := middleware.GroupAntiDistillation(apiKeyService.CheckGroupAntiDistillation)
 	groupCodexCLIOnly := middleware.GroupCodexCLIOnly(settingService)
 	groupBlockSubagents := middleware.GroupBlockSubagents()
+
+	// 请求体字段歧义拒绝：同名字段重复且取值不一致（如两个不同的 model）时，
+	// 计费读到的值和实际转发的值会分叉。对所有分组生效，紧跟在白名单准入之后、
+	// 合成路由改写之前，白名单的拒绝响应保持不变。
 
 	// 单目标与账号池统一走 dispatcher：池候选全属 OpenAI 兼容族进 OpenAI
 	// CountTokens，其余（跨族池 / 非兼容族单目标）落通用网关。
@@ -864,7 +869,7 @@ func dispatchOpenAICompatibleCountTokens(c *gin.Context, compatibleHandler, grok
 	}
 }
 
-func compositeTargetPlatformMiddleware(resolver *service.CompositeRouteResolver) gin.HandlerFunc {
+func compositeTargetPlatformMiddleware(resolver *service.CompositeRouteResolver, geminiOwner ...func(*gin.Context, string) (int64, error)) gin.HandlerFunc {
 	if resolver == nil {
 		resolver = service.NewCompositeRouteResolver(nil)
 	}
@@ -925,10 +930,33 @@ func compositeTargetPlatformMiddleware(resolver *service.CompositeRouteResolver)
 				return
 			}
 			if isCompositePoolResponsesContinuation(c, decision, body) {
-				// 续链绑定只由 OpenAI 网关链创建，归属账号必然属于 OpenAI 兼容族：候选池收窄到
-				// 兼容族后由 OpenAI handler 按归属账号钉住与守卫，避免跨族池选到无该响应状态的
-				// 账号（静默丢失上下文或跨租户续链）。
-				decision.CandidatePlatforms = openAICompatibleCandidatePlatforms(decision.CandidatePlatforms)
+				// 先按当前用户/API Key 查询 Gemini 状态。存在原账号归属时仅进入
+				// Gemini 池并固定账号；否则沿用 OpenAI 归属校验，不扩大未知响应的候选。
+				var geminiAccountID int64
+				if len(geminiOwner) > 0 && geminiOwner[0] != nil && !isCompositePoolResponsesCompact(c, decision, body) && !isCompositePoolResponsesInputTokens(c, decision) {
+					var stateErr error
+					geminiAccountID, stateErr = geminiOwner[0](c, strings.TrimSpace(gjson.GetBytes(body, "previous_response_id").String()))
+					if stateErr != nil && !errors.Is(stateErr, service.ErrGeminiResponsesStateNotFound) {
+						writeCompositeRouteAdmissionError(c, http.StatusServiceUnavailable, "Failed to load previous_response_id state")
+						return
+					}
+				}
+				if geminiAccountID > 0 {
+					hasGemini := false
+					for _, platform := range decision.CandidatePlatforms {
+						if platform == service.PlatformGemini {
+							hasGemini = true
+						}
+					}
+					if !hasGemini {
+						writeCompositeRouteAdmissionError(c, http.StatusBadRequest, "previous_response_id owner is outside this model's candidate pool")
+						return
+					}
+					decision.CandidatePlatforms = []string{service.PlatformGemini}
+					c.Request = c.Request.WithContext(service.WithGeminiResponsesContinuation(c.Request.Context(), geminiAccountID))
+				} else {
+					decision.CandidatePlatforms = openAICompatibleCandidatePlatforms(decision.CandidatePlatforms)
+				}
 				if len(decision.CandidatePlatforms) == 0 {
 					writeCompositeRouteAdmissionError(c, http.StatusBadRequest, fmt.Sprintf("Model %q has no OpenAI-compatible account in this composite group to continue previous_response_id; resend the full conversation without previous_response_id", model))
 					return
@@ -951,10 +979,12 @@ func compositeTargetPlatformMiddleware(resolver *service.CompositeRouteResolver)
 					return
 				}
 			}
-			c.Request = c.Request.WithContext(service.WithCompositeRouteDecision(c.Request.Context(), decision))
-			if upstreamModel := strings.TrimSpace(decision.UpstreamModel); upstreamModel != "" && upstreamModel != model && gjson.ValidBytes(body) {
-				if _, modelPath := requestmodel.JSONModelPathForRoute(routePath, body); modelPath != "" {
-					body = service.RewriteCompositeRequestModel(body, modelPath, upstreamModel)
+			if decision.Matched {
+				c.Request = c.Request.WithContext(service.WithCompositeRouteDecision(c.Request.Context(), decision))
+				if upstreamModel := strings.TrimSpace(decision.UpstreamModel); upstreamModel != "" && upstreamModel != model && gjson.ValidBytes(body) {
+					if _, modelPath := requestmodel.JSONModelPathForRoute(routePath, body); modelPath != "" {
+						body = service.RewriteCompositeRequestModel(body, modelPath, upstreamModel)
+					}
 				}
 			}
 		}

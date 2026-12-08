@@ -1469,7 +1469,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 		}
 		result, err := s.tryAcquireAccountSlot(ctx, account.ID, account.Concurrency, &account)
 		if err == nil && result != nil && result.Acquired {
-			selection, selectErr := s.newAcquiredSelectionResult(ctx, account, result.ReleaseFunc, result.RequestID)
+			selection, selectErr := s.newAcquiredSelectionResultForGroup(ctx, groupID, account, result.ReleaseFunc, result.RequestID)
 			if selectErr == nil && canBindSticky(selection.Account) {
 				_ = s.bindOpenAIStickySessionDuringSelection(ctx, groupID, sessionHash, account.ID)
 			}
@@ -1479,7 +1479,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 		if !qualityDenied && stickyAccountID > 0 && stickyAccountID == account.ID && s.concurrencyService != nil {
 			waitingCount, _ := s.concurrencyService.GetAccountWaitingCount(ctx, account.ID)
 			if waitingCount < cfg.StickySessionMaxWaiting {
-				selection, selectErr := s.newSelectionResult(ctx, account, false, nil, "", &AccountWaitPlan{
+				selection, selectErr := s.newSelectionResult(withSelectionGroupScope(ctx, groupID), account, false, nil, "", &AccountWaitPlan{
 					AccountID:      account.ID,
 					MaxConcurrency: account.Concurrency,
 					Timeout:        cfg.StickySessionWaitTimeout,
@@ -1579,7 +1579,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 					} else {
 						result, err := s.tryAcquireAccountSlot(ctx, accountID, account.Concurrency, &account)
 						if err == nil && result != nil && result.Acquired {
-							selection, selectErr := s.newAcquiredSelectionResult(ctx, account, result.ReleaseFunc, result.RequestID)
+							selection, selectErr := s.newAcquiredSelectionResultForGroup(ctx, groupID, account, result.ReleaseFunc, result.RequestID)
 							if selectErr != nil {
 								return nil, selectErr
 							}
@@ -1825,7 +1825,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 				continue
 			}
 			if err == nil && result != nil && result.Acquired {
-				selection, selectErr := s.newAcquiredSelectionResult(ctx, fresh, result.ReleaseFunc, result.RequestID)
+				selection, selectErr := s.newAcquiredSelectionResultForGroup(ctx, groupID, fresh, result.ReleaseFunc, result.RequestID)
 				if selectErr != nil {
 					return nil, true, selectErr
 				}
@@ -1874,7 +1874,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 				continue
 			}
 			if err == nil && result != nil && result.Acquired {
-				selection, selectErr := s.newAcquiredSelectionResult(ctx, fresh, result.ReleaseFunc, result.RequestID)
+				selection, selectErr := s.newAcquiredSelectionResultForGroup(ctx, groupID, fresh, result.ReleaseFunc, result.RequestID)
 				if selectErr != nil {
 					return nil, selectErr
 				}
@@ -1996,6 +1996,12 @@ func (s *OpenAIGatewayService) listSchedulableAccountsForCompositePool(ctx conte
 }
 
 func (s *OpenAIGatewayService) listSchedulableAccountsSinglePlatform(ctx context.Context, groupID *int64, platform string) ([]Account, error) {
+	if primary, restricted := primaryOnlyGroupFromContext(ctx); restricted {
+		if groupID != nil && *groupID != primary {
+			return nil, ErrAPIKeyPrimaryGroupRequired
+		}
+		groupID = &primary
+	}
 	platform = NormalizeOpenAICompatiblePlatform(platform)
 	// 单平台请求的 attempt ctx 若携带 denied 平台：临时排除，空桶返回。
 	if compositePoolPlatformDenied(ctx, platform) {
@@ -2094,7 +2100,7 @@ func (s *OpenAIGatewayService) selectRiskRoutedOpenAIAccountWithSlot(
 		return nil, acquireErr
 	}
 	if acquireErr == nil && result != nil && result.Acquired {
-		return s.newAcquiredSelectionResult(ctx, account, result.ReleaseFunc, result.RequestID)
+		return s.newAcquiredSelectionResultForGroup(ctx, groupID, account, result.ReleaseFunc, result.RequestID)
 	}
 	cfg := s.schedulingConfig()
 	return s.newSelectionResult(ctx, account, false, nil, "", &AccountWaitPlan{
@@ -2150,7 +2156,7 @@ func (s *OpenAIGatewayService) tryAcquireAdmissionFallback(ctx context.Context, 
 			}
 			continue
 		}
-		selected, err := s.newAcquiredSelectionResult(ctx, account, slot.ReleaseFunc, slot.RequestID)
+		selected, err := s.newAcquiredSelectionResultForGroup(ctx, groupID, account, slot.ReleaseFunc, slot.RequestID)
 		if err != nil {
 			return nil, err
 		}
@@ -2469,8 +2475,8 @@ func (s *OpenAIGatewayService) newSelectionResult(ctx context.Context, account *
 	}), nil
 }
 
-func (s *OpenAIGatewayService) newAcquiredSelectionResult(ctx context.Context, account *Account, release func(), requestID string) (*AccountSelectionResult, error) {
-	selection, err := s.newSelectionResult(ctx, account, true, release, requestID, nil)
+func (s *OpenAIGatewayService) newAcquiredSelectionResultForGroup(ctx context.Context, groupID *int64, account *Account, release func(), requestID string) (*AccountSelectionResult, error) {
+	selection, err := s.newSelectionResult(withSelectionGroupScope(ctx, groupID), account, true, release, requestID, nil)
 	if err != nil && release != nil {
 		release()
 	}
@@ -2497,4 +2503,9 @@ func (s *OpenAIGatewayService) schedulingConfig() config.GatewaySchedulingConfig
 		LoadBatchEnabled:         true,
 		SlotCleanupInterval:      30 * time.Second,
 	}
+}
+
+// Keep the historical helper contract for callers that already carry group scope.
+func (s *OpenAIGatewayService) newAcquiredSelectionResult(ctx context.Context, account *Account, release func(), requestID string) (*AccountSelectionResult, error) {
+	return s.newAcquiredSelectionResultForGroup(ctx, selectionGroupScope(ctx), account, release, requestID)
 }

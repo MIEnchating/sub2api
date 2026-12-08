@@ -21,19 +21,18 @@ func (s *PaymentConfigService) GetAvailableMethodLimits(ctx context.Context) (*M
 		return nil, err
 	}
 	instances, err := s.entClient.PaymentProviderInstance.Query().
-		Where(paymentproviderinstance.EnabledEQ(true), paymentproviderinstance.ProviderKeyNEQ(payment.TypeBinancePay)).All(ctx)
+		Where(paymentproviderinstance.EnabledEQ(true)).All(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("query provider instances: %w", err)
 	}
+	instances = s.uidCheckoutInstances(instances)
 	typeInstances := pcGroupByPaymentType(instances)
 	typeInstances = s.pcApplyEnabledVisibleMethodInstances(ctx, typeInstances, instances)
 	resp := &MethodLimitsResponse{
 		Methods: make(map[string]MethodLimits, len(typeInstances)),
 	}
 	for pt, insts := range typeInstances {
-		if pt == payment.TypeBinancePay {
-			continue
-		}
+
 		currency, ok := s.pcAggregateMethodCurrency(insts)
 		if !ok {
 			continue
@@ -90,20 +89,22 @@ func (s *PaymentConfigService) GetMethodLimits(ctx context.Context, types []stri
 		return nil, err
 	}
 	instances, err := s.entClient.PaymentProviderInstance.Query().
-		Where(paymentproviderinstance.EnabledEQ(true), paymentproviderinstance.ProviderKeyNEQ(payment.TypeBinancePay)).All(ctx)
+		Where(paymentproviderinstance.EnabledEQ(true)).All(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("query provider instances: %w", err)
 	}
+	instances = s.uidCheckoutInstances(instances)
 	result := make([]MethodLimits, 0, len(types))
 	for _, pt := range types {
-		if pt == payment.TypeBinancePay {
-			continue
-		}
+
 		var matching []*dbent.PaymentProviderInstance
 		for _, inst := range instances {
 			if payment.InstanceSupportsType(inst.SupportedTypes, pt) {
 				matching = append(matching, inst)
 			}
+		}
+		if len(matching) == 0 {
+			continue
 		}
 		currency, ok := s.pcAggregateMethodCurrency(matching)
 		if !ok {
@@ -130,6 +131,7 @@ func (s *PaymentConfigService) ValidateMethodCurrencyConsistency(ctx context.Con
 		return "", fmt.Errorf("query provider instances: %w", err)
 	}
 
+	instances = s.uidCheckoutInstances(instances)
 	typeInstances := pcGroupByPaymentType(instances)
 	typeInstances = s.pcApplyEnabledVisibleMethodInstances(ctx, typeInstances, instances)
 	matching := typeInstances[method]
@@ -350,4 +352,21 @@ func pcComputeGlobalRange(methods map[string]MethodLimits) (globalMin, globalMax
 		globalMax = 0
 	}
 	return globalMin, globalMax
+}
+
+// Historical UID instances remain manageable and reconcilable. Only explicitly
+// configured fiat checkouts use the new reference/amount reservation protocol.
+func (s *PaymentConfigService) uidCheckoutInstances(instances []*dbent.PaymentProviderInstance) []*dbent.PaymentProviderInstance {
+	out := make([]*dbent.PaymentProviderInstance, 0, len(instances))
+	for _, inst := range instances {
+		if inst.ProviderKey == payment.TypeBinancePay {
+			cfg, err := s.decryptConfig(inst.Config)
+			currency, currencyErr := payment.NormalizePaymentCurrency(cfg["currency"])
+			if err != nil || currencyErr != nil || strings.TrimSpace(cfg["currency"]) == "" || currency == "USDT" {
+				continue
+			}
+		}
+		out = append(out, inst)
+	}
+	return out
 }

@@ -9,8 +9,18 @@ import (
 
 func paymentProviderConfigCurrency(providerKey string, cfg map[string]string) string {
 	switch strings.TrimSpace(providerKey) {
+	case payment.TypeBinanceUSDT:
+		// Checkout input and provider limits are CNY. The frozen order snapshot
+		// records USDT only after prepareUSDTQuote converts the payment amount.
+		return payment.DefaultPaymentCurrency
 	case payment.TypeBinancePay:
-		return "USDT"
+		if cfg["amountPrefix"] != "" && (cfg["currency"] == "" || cfg["currency"] == "USDT") {
+			return "USDT"
+		}
+		currency, err := payment.NormalizePaymentCurrency(cfg["currency"])
+		if err == nil && currency != "USDT" {
+			return currency
+		}
 	case payment.TypeStripe, payment.TypeAirwallex, payment.TypeBEpusdt:
 		currency, err := payment.NormalizePaymentCurrency(cfg["currency"])
 		if err == nil {

@@ -82,7 +82,8 @@
               />
               <StripeSubtypeSelector v-if="selectedMethod === 'stripe' && Object.keys(stripeSubMethods).length" v-model="selectedSubtype" :methods="stripeSubMethods" />
             </div>
-            <div v-if="isOnchainUSDT" class="card space-y-3 p-6" data-testid="usdt-network-selector">
+            <p v-if="selectedMethod === 'binance_pay'" class="text-sm leading-relaxed text-amber-700 dark:text-amber-300">{{ t('payment.binancePay.quoteNotice') }}</p>
+                        <div v-if="isOnchainUSDT" class="card space-y-3 p-6" data-testid="usdt-network-selector">
               <label for="usdt-network" class="input-label">{{ t('payment.usdt.network') }}</label>
               <select id="usdt-network" v-model="selectedUSDTChannel" class="input" :disabled="submitting">
                 <option v-for="option in usdtOptions" :key="`${option.provider_id}:${option.network}`" :value="`${option.provider_id}:${option.network}`">{{ option.name }} · {{ option.provider_name }}</option>
@@ -90,7 +91,7 @@
               <p class="text-sm text-amber-700 dark:text-amber-300">{{ t('payment.usdt.quoteNotice') }}</p>
               <p v-if="usdtPreview && !usdtAboveMinimum" role="alert" class="text-sm text-red-600 dark:text-red-400">{{ t('payment.usdt.minimum', { amount: usdtOption?.deposit_dust }) }}</p>
             </div>
-            <RechargeCouponPicker v-if="selectedCurrency !== 'USDT' && !isOnchainUSDT" :amount="validAmount" :method="selectedMethod" :currency="selectedCurrency" :disabled="submitting" :initial-id="Number(route.query.coupon) || undefined" @change="onCouponChange" />
+            <RechargeCouponPicker v-if="selectedCurrency !== 'USDT' && !isOnchainUSDT && selectedMethod !== 'binance_pay'" :amount="validAmount" :method="selectedMethod" :currency="selectedCurrency" :disabled="submitting" :initial-id="Number(route.query.coupon) || undefined" @change="onCouponChange" />
             <div v-if="isOnchainUSDT && validAmount > 0" class="card p-6" aria-live="polite" data-testid="usdt-quote">
               <p v-if="usdtRate && usdtPreview" class="text-sm text-gray-500 dark:text-gray-400">{{ t('payment.usdt.allocateOnConfirm') }}</p>
               <p v-else-if="usdtRateLoading" class="text-sm text-gray-500 dark:text-gray-400">{{ t('payment.usdt.rateLoading') }}</p>
@@ -731,7 +732,7 @@ watch(tabs, (available) => {
 })
 
 const visibleMethods = computed(() => getVisibleMethods(Object.fromEntries(
-  Object.entries(checkout.value.methods).filter(([type]) => type !== 'binance_pay'),
+  Object.entries(checkout.value.methods).filter(([type, limit]) => type !== 'binance_pay' || normalizePaymentCurrency(limit.currency) !== 'USDT'),
 )))
 const enabledMethods = computed(() => Object.keys(visibleMethods.value))
 const validAmount = computed(() => amount.value ?? 0)
@@ -840,7 +841,7 @@ watch(usdtOptions, options => {
 const usdtPreview = computed(() => usdtOption.value && usdtRate.value ? quoteUSDT(rechargeQuote.value.max.total, usdtRate.value.rate) : null)
 const usdtAboveMinimum = computed(() => usdtPreview.value !== null && Number(usdtPreview.value) > Number(usdtOption.value?.deposit_dust ?? Infinity))
 watch(isOnchainUSDT, () => { selectedCouponId.value = 0; couponQuote.value = null; couponPending.value = false })
-watch(activeTab, tab => { if (tab === 'subscription' && isOnchainUSDT.value) selectedMethod.value = enabledMethods.value.find(m => m !== 'binance_usdt') ?? '' })
+watch(activeTab, tab => { if (tab === 'subscription' && isUSDTMethod(selectedMethod.value)) selectedMethod.value = enabledMethods.value.find(m => !isUSDTMethod(m)) ?? '' })
 const selectedCurrency = computed(() => normalizePaymentCurrency(selectedLimit.value?.currency))
 const rechargeCurrency = computed(() => isOnchainUSDT.value ? 'CNY' : selectedCurrency.value)
 const localeCode = computed(() => {
@@ -853,7 +854,7 @@ const localeCode = computed(() => {
 })
 
 function currencyFractionDigits(currency: string): number {
-  return paymentCurrencyFractionDigits(currency)
+  return currency === 'USDT' ? 2 : paymentCurrencyFractionDigits(currency)
 }
 
 function roundPaymentAmount(value: number, currency: string): number {
@@ -891,6 +892,7 @@ function onCouponChange(id: number, quote: CouponQuote | null, pending: boolean)
   couponQuote.value = quote
   couponPending.value = pending
 }
+watch([selectedCurrency, selectedMethod], () => { selectedCouponId.value = 0; couponPending.value = false; couponQuote.value = null })
 const payBaseAmount = computed(() => couponQuote.value?.pay_base ?? bonusQuote.value.payBase)
 const discountAmount = computed(() => roundPaymentAmount(validAmount.value - payBaseAmount.value, selectedCurrency.value))
 const creditedAmount = computed(() => couponQuote.value?.credited ?? bonusQuote.value.credited)
@@ -937,7 +939,7 @@ const rechargeRangeError = computed(() => {
 })
 const amountError = computed(() => {
   if (validAmount.value <= 0) return ''
-	if (!hasPaymentAmountPrecision(validAmount.value, selectedCurrency.value)) {
+	if (!hasPaymentAmountPrecision(validAmount.value, selectedCurrency.value === 'USDT' ? 'USD' : selectedCurrency.value)) {
 		return t('payment.amountPrecision', {
 			currency: selectedCurrency.value,
 			digits: currencyFractionDigits(selectedCurrency.value),
@@ -982,7 +984,7 @@ const subscriptionQuote = computed(() => methodQuote(subPaymentAmount.value, sel
 // Subscription-specific: method options based on gateway pay amount
 const subMethodOptions = computed<PaymentMethodOption[]>(() => {
   const price = selectedPlan.value?.price ?? 0
-  return enabledMethods.value.filter(type => type !== 'binance_usdt').map((type) => {
+  return enabledMethods.value.filter(type => type !== 'binance_usdt' && type !== 'binance_pay').map((type) => {
     const ml = visibleMethods.value[type]
     const currency = normalizePaymentCurrency(ml?.currency)
     return {
@@ -1116,6 +1118,10 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
     }
 
     const result = await paymentStore.createOrder(payload) as CreateOrderResult & { resume_token?: string }
+    if (requestType === 'binance_pay') {
+      await router.push({ path: '/payment/binance', query: { order_id: String(result.order_id) } })
+      return
+    }
     const openWindow = (url: string) => {
       const win = window.open(url, 'paymentPopup', getPaymentPopupFeatures())
       if (!win || win.closed) {

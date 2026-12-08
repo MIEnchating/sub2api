@@ -537,3 +537,31 @@ func TestGetAvailableMethodLimitsPreservesLegacyCrossProviderBehaviorWhenVisible
 	require.Equal(t, 10.0, resp.GlobalMin)
 	require.Equal(t, 400.0, resp.GlobalMax)
 }
+
+func TestUIDCheckoutInstancesPreserveExplicitFiatConfigCompatibility(t *testing.T) {
+	key := []byte("0123456789abcdef0123456789abcdef") // Synthetic legacy storage fixture.
+	svc := &PaymentConfigService{encryptionKey: key}
+	for _, tc := range []struct {
+		config    string
+		available bool
+	}{
+		{`{"receiverId":"1234"}`, false},
+		{`{"currency":"usdt"}`, false},
+		{`{"currency":"INVALID"}`, false},
+		{`{"currency":"CNY"}`, true},
+	} {
+		for _, encrypted := range []bool{false, true} {
+			stored := tc.config
+			if encrypted {
+				var err error
+				stored, err = payment.Encrypt(stored, key) //nolint:staticcheck // SA1019: deliberately seed legacy ciphertext to verify read compatibility.
+				require.NoError(t, err)
+			}
+			instance := makeInstance(1, payment.TypeBinancePay, payment.TypeBinancePay, "")
+			instance.Config = stored
+			got := svc.uidCheckoutInstances([]*dbent.PaymentProviderInstance{instance})
+			require.Equal(t, tc.available, len(got) == 1, "encrypted=%v config=%s", encrypted, tc.config)
+			require.Equal(t, stored, instance.Config, "availability checks must not rewrite historical storage")
+		}
+	}
+}

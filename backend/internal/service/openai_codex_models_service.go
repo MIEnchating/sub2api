@@ -1862,10 +1862,8 @@ func (s *OpenAIGatewayService) FetchCodexModelsManifest(ctx context.Context, acc
 	if err := account.ValidateInitialProxy(); err != nil {
 		return nil, err
 	}
-	if _, required, err := requiredOAuthMaintenanceProxy(ctx, account, s.proxyRepo); err != nil {
+	if _, _, err := requiredOAuthMaintenanceProxy(ctx, account, s.proxyRepo); err != nil {
 		return nil, err
-	} else if required && account.IsExcelBPSEnabled() {
-		return nil, ErrOAuthInitialProxyRouteConflict
 	}
 	if s != nil && account != nil && account.IsExcelBPSEnabled() && s.excelBPSGloballyEnabled(ctx) {
 		return s.fetchExcelBPSCodexManifest(ctx, account, ifNoneMatch)
