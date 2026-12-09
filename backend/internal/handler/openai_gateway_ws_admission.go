@@ -125,5 +125,11 @@ func (h *OpenAIGatewayHandler) authorizeOpenAIWSTurn(ctx context.Context, c *gin
 			return nil, err
 		}
 	}
+	// Preserve this turn's frozen terms across the final authorization refresh.
+	key.AgentPricing = nil
+	if terms := service.AgentBillingTermsFromContext(ctx); terms != nil && key.GroupID != nil && terms.GroupID == *key.GroupID {
+		copyTerms := *terms
+		key.AgentPricing = &copyTerms
+	}
 	return key, nil
 }

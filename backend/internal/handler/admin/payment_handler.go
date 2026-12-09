@@ -131,6 +131,7 @@ func (h *PaymentHandler) RetryFulfillment(c *gin.Context) {
 }
 
 type AdminPaymentOrderResult struct {
+	OKXPay     *service.OKXPaymentDetails     `json:"okx_pay,omitempty"`
 	BinancePay *service.BinancePaymentDetails `json:"binance_pay,omitempty"`
 
 	USDT                *service.USDTOrderDetails     `json:"usdt,omitempty"`
@@ -198,6 +199,7 @@ func sanitizeAdminPaymentOrderForResponse(order *dbent.PaymentOrder) *AdminPayme
 	return &AdminPaymentOrderResult{
 		BinancePay:          service.PaymentOrderBinanceDetails(order),
 		USDT:                service.PaymentOrderUSDTDetails(order),
+		OKXPay:              service.PaymentOrderOKXDetails(order),
 		Coupon:              service.PaymentOrderCoupon(order),
 		PaymentReview:       paidReview,
 		ID:                  order.ID,
@@ -451,8 +453,13 @@ func (h *PaymentHandler) CreateProvider(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
+	result, err := h.configService.ProviderInstanceForResponse(inst)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
 	h.paymentService.RefreshProviders(c.Request.Context())
-	response.Created(c, inst)
+	response.Created(c, result)
 }
 
 // UpdateProvider updates an existing payment provider instance.
@@ -472,8 +479,13 @@ func (h *PaymentHandler) UpdateProvider(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
+	result, err := h.configService.ProviderInstanceForResponse(inst)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
 	h.paymentService.RefreshProviders(c.Request.Context())
-	response.Success(c, inst)
+	response.Success(c, result)
 }
 
 // DeleteProvider deletes a payment provider instance.

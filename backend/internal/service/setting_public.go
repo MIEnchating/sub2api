@@ -249,6 +249,7 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		SettingKeySupportTicketEnabled,
 		SettingKeyLotteryEnabled,
 		SettingKeyAffiliateEnabled,
+		SettingKeyAgentResellerEnabled,
 		SettingKeyRiskControlEnabled,
 		SettingKeyAllowUserViewErrorRequests,
 		SettingKeyExcelBPSEnabled,
@@ -414,7 +415,8 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		SupportTicketEnabled:    settings[SettingKeySupportTicketEnabled] == "true",
 		LotteryEnabled:          settings[SettingKeyLotteryEnabled] == "true",
 
-		AffiliateEnabled: settings[SettingKeyAffiliateEnabled] == "true",
+		AffiliateEnabled:     settings[SettingKeyAffiliateEnabled] == "true",
+		AgentResellerEnabled: settings[SettingKeyAgentResellerEnabled] == "true",
 
 		RiskControlEnabled: settings[SettingKeyRiskControlEnabled] == "true",
 
@@ -770,6 +772,7 @@ type PublicSettingsInjectionPayload struct {
 	UsageShowCacheRateToUsers             bool            `json:"usage_show_cache_rate_to_users"`
 	UsageShowUpstreamResponseModelToUsers bool            `json:"usage_show_upstream_response_model_to_users"`
 	APIKeyMultiGroupEnabled               bool            `json:"api_key_multi_group_enabled"`
+	AgentResellerEnabled                  bool            `json:"agent_reseller_enabled"`
 	// Site theme: allowlisted names only; the frontend maps them to built-in palettes.
 	ThemePrimary     string  `json:"theme_primary"`
 	ThemeNeutral     string  `json:"theme_neutral"`
@@ -866,6 +869,7 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		ModelPlazaRequireAuth:                 settings.ModelPlazaRequireAuth,
 		PluginManagementEnabled:               settings.PluginManagementEnabled,
 		AffiliateEnabled:                      settings.AffiliateEnabled,
+		AgentResellerEnabled:                  settings.AgentResellerEnabled,
 		RiskControlEnabled:                    settings.RiskControlEnabled,
 		AllowUserViewErrorRequests:            settings.AllowUserViewErrorRequests,
 		ExcelBPSEnabled:                       settings.ExcelBPSEnabled,

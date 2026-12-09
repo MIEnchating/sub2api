@@ -83,6 +83,7 @@
               <StripeSubtypeSelector v-if="selectedMethod === 'stripe' && Object.keys(stripeSubMethods).length" v-model="selectedSubtype" :methods="stripeSubMethods" />
             </div>
             <p v-if="selectedMethod === 'binance_pay'" class="text-sm leading-relaxed text-amber-700 dark:text-amber-300">{{ t('payment.binancePay.quoteNotice') }}</p>
+            <p v-if="selectedMethod === 'okx_pay'" class="text-sm leading-relaxed text-amber-700 dark:text-amber-300">{{ t('payment.okxPay.quoteNotice') }}</p>
                         <div v-if="isOnchainUSDT" class="card space-y-3 p-6" data-testid="usdt-network-selector">
               <label for="usdt-network" class="input-label">{{ t('payment.usdt.network') }}</label>
               <select id="usdt-network" v-model="selectedUSDTChannel" class="input" :disabled="submitting">
@@ -91,7 +92,7 @@
               <p class="text-sm text-amber-700 dark:text-amber-300">{{ t('payment.usdt.quoteNotice') }}</p>
               <p v-if="usdtPreview && !usdtAboveMinimum" role="alert" class="text-sm text-red-600 dark:text-red-400">{{ t('payment.usdt.minimum', { amount: usdtOption?.deposit_dust }) }}</p>
             </div>
-            <RechargeCouponPicker v-if="selectedCurrency !== 'USDT' && !isOnchainUSDT && selectedMethod !== 'binance_pay'" :amount="validAmount" :method="selectedMethod" :currency="selectedCurrency" :disabled="submitting" :initial-id="Number(route.query.coupon) || undefined" @change="onCouponChange" />
+            <RechargeCouponPicker v-if="selectedCurrency !== 'USDT' && !isOnchainUSDT && !['binance_pay', 'okx_pay'].includes(selectedMethod)" :amount="validAmount" :method="selectedMethod" :currency="selectedCurrency" :disabled="submitting" :initial-id="Number(route.query.coupon) || undefined" @change="onCouponChange" />
             <div v-if="isOnchainUSDT && validAmount > 0" class="card p-6" aria-live="polite" data-testid="usdt-quote">
               <p v-if="usdtRate && usdtPreview" class="text-sm text-gray-500 dark:text-gray-400">{{ t('payment.usdt.allocateOnConfirm') }}</p>
               <p v-else-if="usdtRateLoading" class="text-sm text-gray-500 dark:text-gray-400">{{ t('payment.usdt.rateLoading') }}</p>
@@ -1120,6 +1121,10 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
     const result = await paymentStore.createOrder(payload) as CreateOrderResult & { resume_token?: string }
     if (requestType === 'binance_pay') {
       await router.push({ path: '/payment/binance', query: { order_id: String(result.order_id) } })
+      return
+    }
+    if (requestType === 'okx_pay') {
+      await router.push({ path: '/payment/okx', query: { order_id: String(result.order_id) } })
       return
     }
     const openWindow = (url: string) => {

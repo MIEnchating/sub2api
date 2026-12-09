@@ -414,7 +414,8 @@ type SystemSettings struct {
 	CyberSessionIdentityStrictEnabled bool   `json:"cyber_session_identity_strict_enabled"`
 
 	// Affiliate (邀请返利) feature switch
-	AffiliateEnabled bool `json:"affiliate_enabled"`
+	AffiliateEnabled     bool `json:"affiliate_enabled"`
+	AgentResellerEnabled bool `json:"agent_reseller_enabled"`
 
 	// OpenAI fast/flex policy
 	OpenAIFastPolicySettings *OpenAIFastPolicySettings `json:"openai_fast_policy_settings,omitempty"`
@@ -543,7 +544,8 @@ type PublicSettings struct {
 	SupportTicketEnabled bool `json:"support_ticket_enabled"`
 	LotteryEnabled       bool `json:"lottery_enabled"`
 
-	AffiliateEnabled bool `json:"affiliate_enabled"`
+	AffiliateEnabled     bool `json:"affiliate_enabled"`
+	AgentResellerEnabled bool `json:"agent_reseller_enabled"`
 
 	RiskControlEnabled bool `json:"risk_control_enabled"`
 

@@ -116,6 +116,8 @@ type renamedMigration struct {
 }
 
 var renamedMigrations = map[string]renamedMigration{
+	"433_agent_group_reseller.sql":                          {previousName: "412_agent_group_reseller.sql", fileChecksum: "9f14ff291c2f85d7c06e12b73e303eb4e68675387e418900274b08b71cbd682a", checksum: "e12fc304bf04724b76d496ed91b3f1492f5d6d13b8e258095b80289b4a066d30", equivalent: true},
+	"432_okx_uid_payment.sql":                               {previousName: "411_okx_uid_payment.sql", fileChecksum: "b81546fa3ecd26e5a467f155ece284fc02dce91cccb938a391d346778b56b497", checksum: "a3eebe76d44d21d3f9f92dbfdebfaea925a2bf07c50c0ceb5bd2e62b94ea02c6", equivalent: true},
 	"431_reconcile_binance_uid_payment.sql":                 {previousName: "410_binance_uid_payment.sql", fileChecksum: "dce71f522aedfe5c3907b11a63cd69b3ccca53fe1cbe2de634916098c1f34686", checksum: "1086c422d7478d5d9f591d35b882eded7aa2d73bc56f53d14b594952698200ee", equivalent: false},
 	"430_channel_monitor_stream_probe.sql":                  {previousName: "410_channel_monitor_stream_probe.sql", fileChecksum: "8a18b364bc28d67582a5e5736ce15a432ca97d3795e8823764e22b9c3ee82ab2", checksum: "c5d1d683d3d42d6f3630423b380d3db9dccfc64844bca4a3e08292b49727abd9", equivalent: true},
 	"429_qq_bot_group_pets.sql":                             {previousName: "383_qq_bot_group_pets.sql", fileChecksum: "d1b85ec3dd2e3ccd97f9aba9cb3477d3303b62828a13f2d1e0d3fe1c1597221c", checksum: "a7a608bd84d6195622cf6b42f65eca174d648048ae2f2da3edd5d0980f00ce45", equivalent: true},

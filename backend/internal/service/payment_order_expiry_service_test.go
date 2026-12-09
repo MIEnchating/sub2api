@@ -17,6 +17,10 @@ type usdtPollingMaintenanceStub struct {
 	usdt    func(context.Context) (int, error)
 }
 
+func (s *usdtPollingMaintenanceStub) ReconcileOKXPaymentOrders(context.Context) (int, error) {
+	return 0, nil
+}
+
 func (s *usdtPollingMaintenanceStub) RecoverUSDTFulfillment(ctx context.Context) (int, error) {
 	if s.recover != nil {
 		return s.recover(ctx)

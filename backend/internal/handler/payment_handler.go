@@ -705,6 +705,7 @@ func isMobile(c *gin.Context) bool {
 type PaymentOrderResult struct {
 	USDT                *service.USDTOrderDetails              `json:"usdt,omitempty"`
 	BinancePay          *service.BinanceCustomerPaymentDetails `json:"binance_pay,omitempty"`
+	OKXPay              *service.OKXCustomerPaymentDetails     `json:"okx_pay,omitempty"`
 	Coupon              *service.PaymentCouponSummary          `json:"coupon,omitempty"`
 	PaymentSubtype      string                                 `json:"payment_subtype,omitempty"`
 	ID                  int64                                  `json:"id"`
@@ -749,6 +750,7 @@ func sanitizePaymentOrderForResponse(order *dbent.PaymentOrder) *PaymentOrderRes
 	return &PaymentOrderResult{
 		BinancePay:          service.PaymentOrderBinanceCustomerDetails(order),
 		USDT:                service.PaymentOrderUSDTDetails(order),
+		OKXPay:              service.PaymentOrderOKXCustomerDetails(order),
 		Coupon:              service.PaymentOrderCoupon(order),
 		PaymentSubtype:      service.PaymentOrderSubtype(order),
 		ID:                  order.ID,

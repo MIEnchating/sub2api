@@ -84,6 +84,15 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 			return resumedBinanceOrder(existing), nil
 		}
 	}
+	if req.PaymentType == payment.TypeOKXPay {
+		existing, err := findOKXPendingOrder(ctx, s.entClient, req)
+		if err != nil {
+			return nil, err
+		}
+		if existing != nil {
+			return resumedOKXOrder(existing), nil
+		}
+	}
 	// Reject exhausted capacity before any provider/rate/address requests. The
 	// transaction repeats this check under the user lock to handle concurrent creates.
 	if err := s.checkPendingLimit(ctx, s.entClient, req, cfg.MaxPendingOrders); err != nil {
@@ -99,6 +108,9 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 	}
 	if (req.PaymentType == payment.TypeBinancePay || methodCurrency == "USDT" || req.PaymentType == payment.TypeBinanceUSDT) && req.CouponID != 0 {
 		return nil, infraerrors.BadRequest("BINANCE_COUPON_UNSUPPORTED", "Binance UID payment does not support coupons")
+	}
+	if req.PaymentType == payment.TypeOKXPay && req.CouponID != 0 {
+		return nil, infraerrors.BadRequest("OKX_COUPON_UNSUPPORTED", "OKX UID payment does not support coupons")
 	}
 	orderAmount := req.Amount
 	limitAmount := req.Amount
@@ -201,6 +213,12 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 			return nil, err
 		}
 	}
+	if sel.ProviderKey == payment.TypeOKXPay {
+		req.okxQuote, err = quoteOKXPayment(ctx, selectedCurrency, payAmountStr)
+		if err != nil {
+			return nil, err
+		}
+	}
 	order, err := s.createOrderInTx(ctx, req, user, plan, cfg, orderAmount, limitAmount, feeRate, payAmount, bonusAmount, sel)
 	if err != nil {
 		return nil, err
@@ -211,6 +229,9 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 	if sel != nil && (sel.ProviderKey == payment.TypeBinanceUSDT) {
 		payAmount = order.PayAmount
 		payAmountStr = payment.FormatAmountForCurrency(payAmount, "USDT")
+	}
+	if req.PaymentType == payment.TypeOKXPay && order.PayURL != nil && *order.PayURL != "" {
+		return resumedOKXOrder(order), nil
 	}
 	resp, err := s.invokeProvider(ctx, order, req, cfg, limitAmount, payAmountStr, payAmount, plan, sel)
 	if err != nil {
@@ -313,7 +334,32 @@ func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderReq
 		if existing != nil {
 			return existing, nil
 		}
+		if sel != nil && sel.ProviderKey == payment.TypeBinancePay {
+			if err := s.validateBinanceSelectionInTx(ctx, tx, req, sel); err != nil {
+				return nil, err
+			}
+		}
 		if err := checkBinanceCreationRate(ctx, tx, req.UserID, req.ClientIP); err != nil {
+			return nil, err
+		}
+	}
+	if req.PaymentType == payment.TypeOKXPay {
+		if sel != nil && sel.ProviderKey == payment.TypeOKXPay {
+			if err := s.validateOKXSelectionInTx(ctx, tx, req, sel); err != nil {
+				return nil, err
+			}
+		}
+		if err := lockOKXOrderUser(ctx, tx, req.UserID); err != nil {
+			return nil, err
+		}
+		existing, err := findOKXPendingOrder(ctx, tx.Client(), req)
+		if err != nil {
+			return nil, err
+		}
+		if existing != nil {
+			return existing, nil
+		}
+		if err := checkOKXCreationRate(ctx, tx, req.UserID, req.ClientIP); err != nil {
 			return nil, err
 		}
 	}
@@ -337,6 +383,16 @@ func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderReq
 			value, err := strconv.Atoi(raw)
 			if err != nil || value < 1 || value > 60 {
 				return nil, infraerrors.BadRequest("BINANCE_TIMEOUT_INVALID", "Binance order timeout must be 1–60 minutes")
+			}
+			tm = value
+		}
+	}
+	if sel != nil && sel.ProviderKey == payment.TypeOKXPay {
+		tm = 5
+		if raw := strings.TrimSpace(sel.Config["orderTimeoutMinutes"]); raw != "" {
+			value, err := strconv.Atoi(raw)
+			if err != nil || value < 1 || value > 60 {
+				return nil, infraerrors.BadRequest("OKX_TIMEOUT_INVALID", "OKX order timeout must be 1–60 minutes")
 			}
 			tm = value
 		}
@@ -412,6 +468,12 @@ func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderReq
 	}
 	if sel != nil && sel.ProviderKey == payment.TypeBinanceUSDT {
 		if err := reserveUSDTAmount(ctx, tx, order); err != nil {
+			return nil, err
+		}
+	}
+	if sel != nil && sel.ProviderKey == payment.TypeOKXPay {
+		order, err = reserveOKXPaymentAmount(ctx, tx, order, sel.Config)
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -506,6 +568,16 @@ func buildPaymentOrderProviderSnapshot(sel *payment.InstanceSelection, req Creat
 		snapshot["merchant_id"] = strings.TrimSpace(sel.Config["receiverId"])
 		snapshot["currency"] = paymentProviderConfigCurrency(providerKey, sel.Config)
 		if q := req.binanceQuote; q != nil {
+			snapshot["crypto_base_amount"] = q.BaseAmount
+			snapshot["crypto_rate"] = q.Rate
+			snapshot["rate_quoted_at"] = q.QuotedAt
+		}
+	}
+	if providerKey == payment.TypeOKXPay {
+		snapshot["requested_amount"] = strconv.FormatFloat(req.Amount, 'f', -1, 64)
+		snapshot["merchant_id"] = strings.TrimSpace(sel.Config["receiverId"])
+		snapshot["currency"] = paymentProviderConfigCurrency(providerKey, sel.Config)
+		if q := req.okxQuote; q != nil {
 			snapshot["crypto_base_amount"] = q.BaseAmount
 			snapshot["crypto_rate"] = q.Rate
 			snapshot["rate_quoted_at"] = q.QuotedAt

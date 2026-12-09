@@ -68,6 +68,15 @@ func admitAPIKeyFallback(ctx context.Context) error {
 		user.UserGroupRPMOverride = nil
 		candidate.User = &user
 	}
+	candidate.AgentPricing = nil
+	if capture, ok := ctx.Value(agentBillingCaptureContextKey{}).(agentBillingCapture); ok && candidate.Group != nil && !candidate.Group.IsSubscriptionType() {
+		terms, err := capture(ctx, candidate.UserID, id)
+		if err != nil {
+			return &APIKeyFallbackAdmissionError{err}
+		}
+		candidate.AgentPricing = terms
+	}
+	ctx = WithAgentBillingTerms(ctx, candidate.AgentPricing)
 	var sub *UserSubscription
 	var err error
 	if r.billingAdmission != nil {
@@ -87,6 +96,7 @@ func admitAPIKeyFallback(ctx context.Context) error {
 		}
 	}
 	r.subscription, r.billingAdmitted = sub, r.billingAdmission != nil
+	r.agentPricing = candidate.AgentPricing
 	return nil
 }
 

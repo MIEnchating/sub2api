@@ -17,7 +17,7 @@ const (
 	// that only one instance issues the upstream payment-provider calls per cycle.
 	paymentOrderExpiryLeaderLockKey = "payment:order:expiry:leader"
 	// The lease covers fulfillment recovery, Binance reconciliation, ordinary
-	// reconciliation, EasyPay recovery and expiry (30+30+30+15+30 seconds).
+	// reconciliation, OKX reconciliation, EasyPay recovery and expiry (30+30+30+30+15+30 seconds).
 	paymentOrderExpiryLeaderLockTTL = 3 * time.Minute
 	usdtReconcileInterval           = 15 * time.Second
 	usdtReconcileLeaderLockKey      = "payment:order:usdt:leader"
@@ -27,6 +27,7 @@ const (
 type paymentOrderMaintenance interface {
 	RecoverUSDTFulfillment(context.Context) (int, error)
 	ReconcileBinancePaymentOrders(context.Context) (int, error)
+	ReconcileOKXPaymentOrders(context.Context) (int, error)
 	ReconcileUSDTOrders(context.Context) (int, error)
 	ReconcilePendingPaymentOrders(context.Context) (int, error)
 	ReconcileRecoverableEasyPayOrders(context.Context) (int, error)
@@ -175,6 +176,13 @@ func (s *PaymentOrderExpiryService) runOnce() {
 		slog.Warn("[PaymentOrderExpiry] failed to reconcile recoverable EasyPay orders", "error", err)
 	} else if recovered > 0 {
 		slog.Info("[PaymentOrderExpiry] recovered EasyPay orders", "count", recovered)
+	}
+
+	okxCtx, okxCancel := context.WithTimeout(s.ctx, expiryCheckTimeout)
+	_, okxErr := s.paymentSvc.ReconcileOKXPaymentOrders(okxCtx)
+	okxCancel()
+	if okxErr != nil {
+		slog.Warn("[PaymentOrderExpiry] failed to reconcile OKX UID orders", "error", okxErr)
 	}
 
 	expireCtx, cancel := context.WithTimeout(s.ctx, expiryCheckTimeout)

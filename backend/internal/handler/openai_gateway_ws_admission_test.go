@@ -67,10 +67,17 @@ func TestOpenAIWSTurnRevalidatesFallbackGroup(t *testing.T) {
 		updated.RateMultiplier = 2
 		key.FallbackGroup = &updated
 	}))
+	terms := &service.AgentBillingSnapshot{AgentUserID: 9, GroupID: fallback.ID, PurchaseMultiplier: .7, SellMultiplier: .9}
+	ctx = service.WithAgentBillingTerms(ctx, terms)
 	fresh, err := h.authorizeOpenAIWSTurn(ctx, c, primary, &bound, nil)
 	require.NoError(t, err)
 	require.Equal(t, fallback.ID, fresh.Group.ID)
 	require.Equal(t, 2.0, fresh.Group.RateMultiplier)
+	require.Equal(t, terms, fresh.AgentPricing, "the final auth refresh retains this turn's effective-group pricing")
+	require.NotSame(t, terms, fresh.AgentPricing)
+	terms.SellMultiplier = 3
+	require.Equal(t, .9, fresh.AgentPricing.SellMultiplier)
+
 	require.NoError(t, repo.adminUpdate(keys, func(key *service.APIKey, _ *service.Group) {
 		key.FallbackGroupID, key.FallbackGroup = nil, nil
 	}))

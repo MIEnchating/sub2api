@@ -139,3 +139,47 @@ func TestAPIKeyFallbackTransfersAndReleasesEffectiveGroup(t *testing.T) {
 		})
 	}
 }
+
+func TestAPIKeyFallbackFreezesAgentTermsForEffectiveGroup(t *testing.T) {
+	for _, unavailable := range []bool{false, true} {
+		t.Run(map[bool]string{false: "priced", true: "unavailable"}[unavailable], func(t *testing.T) {
+			ctx := apiKeyFallbackTestContext(10, 20)
+			r := fallbackRouting(ctx)
+			r.apiKey.UserID = 7
+			r.apiKey.AgentPricing = &AgentBillingSnapshot{GroupID: 10, SellMultiplier: 2}
+			ctx = WithAgentBillingTerms(ctx, r.apiKey.AgentPricing)
+			terms := &AgentBillingSnapshot{GroupID: 20, AgentUserID: 9, PurchaseMultiplier: .7, SellMultiplier: .9}
+			ctx = WithAgentBillingCapture(ctx, func(_ context.Context, userID, groupID int64) (*AgentBillingSnapshot, error) {
+				require.EqualValues(t, 7, userID)
+				require.EqualValues(t, 20, groupID)
+				if unavailable {
+					return nil, ErrBillingServiceUnavailable
+				}
+				return terms, nil
+			})
+			admitted := false
+			r.billingAdmission = func(admissionCtx context.Context, candidate *APIKey) (*UserSubscription, error) {
+				admitted = true
+				require.Same(t, terms, candidate.AgentPricing)
+				require.Same(t, terms, AgentBillingTermsFromContext(admissionCtx))
+				return nil, nil
+			}
+			err := admitAPIKeyFallback(ctx)
+			if unavailable {
+				require.ErrorIs(t, err, ErrBillingServiceUnavailable)
+				require.False(t, admitted)
+				require.EqualValues(t, 10, *r.apiKey.GroupID)
+				return
+			}
+			require.NoError(t, err)
+			require.True(t, activateAPIKeyFallbackRouting(ctx, 20))
+			require.Same(t, terms, r.apiKey.AgentPricing)
+			require.Same(t, terms, AgentBillingTermsFromContext(ctx))
+			clearedTurn := WithAgentBillingTerms(ctx, nil)
+			require.Nil(t, AgentBillingTermsFromContext(clearedTurn), "a later turn can remove agent pricing without reviving the handshake quote")
+			snapshot := CloneAPIKeyForUsage(r.apiKey)
+			terms.SellMultiplier = 3
+			require.Equal(t, .9, snapshot.AgentPricing.SellMultiplier)
+		})
+	}
+}

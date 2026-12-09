@@ -24,7 +24,7 @@ export type BEpusdtPaymentType =
   | `usdc.${'trc20' | 'erc20' | 'bep20' | 'polygon' | 'aptos' | 'solana' | 'xlayer' | 'arbitrum' | 'base'}`
   | 'tron.trx' | 'ethereum.eth' | 'bsc.bnb' | 'ton.gram'
 
-export type PaymentType = 'alipay' | 'wxpay' | 'alipay_direct' | 'wxpay_direct' | 'stripe' | 'easypay' | 'airwallex' | 'binance_pay' | 'binance_usdt' | 'bepusdt' | BEpusdtPaymentType
+export type PaymentType = 'alipay' | 'wxpay' | 'alipay_direct' | 'wxpay_direct' | 'stripe' | 'easypay' | 'airwallex' | 'binance_pay' | 'okx_pay' | 'binance_usdt' | 'bepusdt' | BEpusdtPaymentType
 
 export type OrderType = 'balance' | 'subscription'
 export type SubscriptionRenewalMode = 'restart' | 'extend'
@@ -164,6 +164,7 @@ export interface CheckoutInfoResponse {
 // ==================== Orders ====================
 
 export interface PaymentOrder {
+  okx_pay?: { receiver_id: string; exact_amount: string; reference: string }
   /** Signed payment results expose the CNY price without the recipient details. */
   cny_pay_amount?: string
   usdt?: USDTOrderDetails

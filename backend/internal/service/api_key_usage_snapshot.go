@@ -64,6 +64,7 @@ func CloneAPIKeyForUsage(src *APIKey) *APIKey {
 		return nil
 	}
 	clone := *src
+	clone.AgentPricing = cloneUsagePointer(src.AgentPricing)
 	clone.GroupID = cloneUsagePointer(src.GroupID)
 	clone.FallbackGroupID = cloneUsagePointer(src.FallbackGroupID)
 	clone.LastUsedAt = cloneUsagePointer(src.LastUsedAt)

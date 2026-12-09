@@ -3256,6 +3256,26 @@ type openAIWSTurnBillingAPIKeys struct {
 	keys map[int]*service.APIKey
 }
 
+// begin 在 BeforeTurn 重装利润门前调用：后续 turn 重取计费分组并按 turn 记下，
+// 返回换入该分组的上下文供本 turn 的利润门使用。
+func (k *openAIWSTurnBillingAPIKeys) begin(ctx context.Context, apiKeyService *service.APIKeyService, turn int, conn *service.APIKey) (context.Context, error) {
+	turnKey := k.forTurn(turn, conn)
+	if turn > 1 && apiKeyService != nil && turnKey != nil && turnKey.GroupID != nil && turnKey.Group != nil && !turnKey.Group.IsSubscriptionType() {
+		terms, err := apiKeyService.CaptureAgentBillingTerms(ctx, turnKey.UserID, *turnKey.GroupID)
+		if err != nil {
+			return ctx, err
+		}
+		copyKey := *turnKey
+		copyKey.AgentPricing = terms
+		turnKey = &copyKey
+	}
+	k.set(turn, turnKey)
+	if turnKey != nil {
+		ctx = service.WithAgentBillingTerms(ctx, turnKey.AgentPricing)
+	}
+	return withOpenAIWSTurnBillingGroup(ctx, turnKey), nil
+}
+
 func (k *openAIWSTurnBillingAPIKeys) set(turn int, key *service.APIKey) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -4620,7 +4640,38 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				if cyberBlockedThisConn && !h.cyberPolicyLogOnly(c, turnKey) {
 					return newOpenAIWSLocalAdmissionCloseError(cyberSessionBlockedClientMsg)
 				}
-				turnCtx := withOpenAIWSTurnBillingGroup(wsAttemptCtx, turnKey)
+				turnCtx, agentPriceErr := turnBillingAPIKeys.begin(wsAttemptCtx, h.apiKeyService, turn, apiKey)
+				if agentPriceErr != nil {
+					return newOpenAIWSLocalAdmissionCloseError("Could not confirm request pricing")
+				}
+				turnKey = turnBillingAPIKeys.forTurn(turn, apiKey)
+				// MapRequestModel 已在当前 turn 的 payload 解析阶段完成。这里
+				// 再用最终出站模型做一次权威资格终检，确保账号被禁用、移组、
+				// 到期或该模型票据失效后，不会先抢槽再把请求交给旧账号。
+				// 底层 WS/bridge 发送前仍保留同一检查，防止检查与网络写入之间
+				// 出现竞态；本处只是把失败尽量提前到 turn 边界。
+				if turn > 1 {
+					outboundModel := ""
+					if snapshot := turnChannelMapping.Load(); snapshot != nil && snapshot.turn == turn {
+						outboundModel = strings.TrimSpace(snapshot.mapping.MappedModel)
+					}
+					if outboundModel == "" {
+						outboundModel = strings.TrimSpace(wsForwardModel)
+					}
+					if _, admissionErr := h.gatewayService.AdmitOpenAITurn(ctx, c, account, outboundModel); admissionErr != nil {
+						reqLog.Info("openai.websocket_turn_admission_rejected",
+							zap.Int("turn", turn),
+							zap.Int64("account_id", account.ID),
+							zap.String("outbound_model", outboundModel),
+							zap.Error(admissionErr),
+						)
+						return service.NewOpenAIWSClientCloseError(
+							coderws.StatusTryAgainLater,
+							"account eligibility changed; reconnect with complete context",
+							admissionErr,
+						)
+					}
+				}
 				if turn == 1 {
 					pricingCtx, turnAt := h.gatewayService.WithOpenAITurnPricingContext(turnCtx, turnKey.GroupID)
 					if _, vetoed, reason := h.gatewayService.ProfitControlVetoLatest(pricingCtx, account); vetoed {

@@ -75,6 +75,7 @@ type CreateOrderRequest struct {
 	USDTRate        string
 	usdtQuote       *USDTOrderDetails
 	binanceQuote    *BinancePaymentQuote
+	okxQuote        *OKXPaymentQuote
 	CouponID        int64
 	couponQuote     *CouponQuote
 	UserID          int64

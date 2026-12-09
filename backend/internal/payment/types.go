@@ -24,6 +24,7 @@ const (
 	TypeBEpusdt      PaymentType = "bepusdt"
 	TypeBinancePay   PaymentType = "binance_pay"
 	TypeBinanceUSDT  PaymentType = "binance_usdt"
+	TypeOKXPay       PaymentType = "okx_pay"
 )
 
 // Order status constants shared across payment and service layers.

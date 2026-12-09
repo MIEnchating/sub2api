@@ -19,6 +19,7 @@ type apiKeyGroupFallbackRouting struct {
 	concurrencyAdmission func(context.Context, *Group) error
 	reservationAdmission func(context.Context, *APIKey, *UserSubscription) error
 	subscription         *UserSubscription
+	agentPricing         *AgentBillingSnapshot
 	billingAdmitted      bool
 	reservation          *InflightReservation
 }
@@ -102,6 +103,7 @@ func activateAPIKeyFallbackRouting(ctx context.Context, fallbackGroupID int64) b
 	// identity predictable for callers, this avoids retaining a partially hydrated
 	// primary-group object for pricing and subscription decisions.
 	routing.apiKey.Group = routing.fallbackGroup
+	routing.apiKey.AgentPricing = routing.agentPricing
 
 	// The auth snapshot caches the primary (user, group) RPM override. It must not
 	// leak into fallback billing; nil makes the billing service resolve the override

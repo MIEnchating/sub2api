@@ -277,6 +277,9 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
 			query.Amount = d.ExactAmount
 			query.Reference = d.Reference
 		}
+		if d := PaymentOrderOKXDetails(o); d != nil {
+			query.Amount, query.Reference = d.ExactAmount, d.Reference
+		}
 		if usdt != nil {
 			query.Fresh = opts.freshUSDTRead
 			query.ReceiverID = psOrderProviderSnapshot(o).MerchantID
@@ -346,6 +349,12 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
 				return checkPaidResultQueryFailed
 			}
 		}
+		if prov.ProviderKey() == payment.TypeOKXPay {
+			if err := normalizeOKXSettlement(o, resp); err != nil {
+				slog.Warn("OKX UID receipt does not match order", "orderID", o.ID, "error", err)
+				return checkPaidResultQueryFailed
+			}
+		}
 		if !isValidProviderAmount(resp.Amount) {
 			s.writeAuditLog(ctx, o.ID, "PAYMENT_INVALID_AMOUNT", prov.ProviderKey(), map[string]any{
 				"expected": o.PayAmount,
@@ -370,7 +379,7 @@ func (s *PaymentService) checkPaidWithOptions(ctx context.Context, o *dbent.Paym
 		}
 		if err := s.HandlePaymentNotification(ctx, &payment.PaymentNotification{TradeNo: notificationTradeNo, OrderID: o.OutTradeNo, Amount: resp.Amount, Status: payment.ProviderStatusSuccess, Metadata: resp.Metadata}, prov.ProviderKey()); err != nil {
 			slog.Error("fulfillment failed during checkPaid", "orderID", o.ID, "error", err)
-			if isEasyPay || prov.ProviderKey() == payment.TypeBinancePay {
+			if isEasyPay || prov.ProviderKey() == payment.TypeBinancePay || prov.ProviderKey() == payment.TypeOKXPay {
 				// Invalid identity/amount and failed local persistence must remain
 				// eligible for reconciliation, never count as a recovered payment.
 				return ""
@@ -481,7 +490,7 @@ func (s *PaymentService) VerifyOrderByOutTradeNo(ctx context.Context, outTradeNo
 		return nil, infraerrors.Forbidden("FORBIDDEN", "no permission for this order")
 	}
 	// Only verify orders that are still pending or recently expired
-	if o.Status == OrderStatusPending || o.Status == OrderStatusExpired || (o.ProviderKey != nil && (*o.ProviderKey == payment.TypeBinancePay || *o.ProviderKey == payment.TypeBinanceUSDT) && o.Status == OrderStatusCancelled) {
+	if o.Status == OrderStatusPending || o.Status == OrderStatusExpired || (o.ProviderKey != nil && (*o.ProviderKey == payment.TypeOKXPay || *o.ProviderKey == payment.TypeBinancePay || *o.ProviderKey == payment.TypeBinanceUSDT) && o.Status == OrderStatusCancelled) {
 		result := s.reconcilePaid(ctx, o)
 		if result == checkPaidResultAlreadyPaid || PaymentOrderUSDTDetails(o) != nil {
 			// Reload order to get updated status

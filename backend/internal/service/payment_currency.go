@@ -13,7 +13,7 @@ func paymentProviderConfigCurrency(providerKey string, cfg map[string]string) st
 		// Checkout input and provider limits are CNY. The frozen order snapshot
 		// records USDT only after prepareUSDTQuote converts the payment amount.
 		return payment.DefaultPaymentCurrency
-	case payment.TypeBinancePay:
+	case payment.TypeBinancePay, payment.TypeOKXPay:
 		if cfg["amountPrefix"] != "" && (cfg["currency"] == "" || cfg["currency"] == "USDT") {
 			return "USDT"
 		}

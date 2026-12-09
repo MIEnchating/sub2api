@@ -859,14 +859,16 @@ func dispatchOpenAICompatibleCountTokens(c *gin.Context, compatibleHandler, grok
 		genericHandler(c)
 		return
 	}
-	switch platform := getGroupPlatform(c); {
-	case platform == service.PlatformGrok:
+	platform := getGroupPlatform(c)
+	if platform == service.PlatformGrok {
 		grokHandler(c)
-	case isOpenAICompatibleGatewayFamilyPlatform(platform):
-		compatibleHandler(c)
-	default:
-		genericHandler(c)
+		return
 	}
+	if isOpenAICompatibleGatewayFamilyPlatform(platform) {
+		compatibleHandler(c)
+		return
+	}
+	genericHandler(c)
 }
 
 func compositeTargetPlatformMiddleware(resolver *service.CompositeRouteResolver, geminiOwner ...func(*gin.Context, string) (int64, error)) gin.HandlerFunc {

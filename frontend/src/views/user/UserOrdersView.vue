@@ -24,6 +24,7 @@
         <template #actions="{ row }">
           <div class="flex items-center gap-2">
             <RouterLink v-if="row.payment_type === 'binance_pay'" :to="{ path: '/payment/binance', query: { order_id: String(row.id) } }" class="text-xs text-primary-600 dark:text-primary-400">{{ t('payment.binancePay.openOrder') }}</RouterLink>
+            <RouterLink v-if="row.payment_type === 'okx_pay'" :to="{ path: '/payment/okx', query: { order_id: String(row.id) } }" class="text-xs text-primary-600 dark:text-primary-400">{{ t('payment.okxPay.openOrder') }}</RouterLink>
                         <button
               v-if="isUSDTMethod(row.payment_type)"
               type="button"

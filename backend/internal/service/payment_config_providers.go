@@ -76,7 +76,7 @@ type ProviderInstanceResponse struct {
 	PaymentMode     string             `json:"payment_mode"`
 }
 
-// ListProviderInstancesWithConfig returns provider instances with decrypted config.
+// ListProviderInstancesWithConfig returns provider instances with masked config.
 func (s *PaymentConfigService) ListProviderInstancesWithConfig(ctx context.Context) ([]ProviderInstanceResponse, error) {
 	instances, err := s.entClient.PaymentProviderInstance.Query().
 		Order(paymentproviderinstance.BySortOrder()).All(ctx)
@@ -85,21 +85,30 @@ func (s *PaymentConfigService) ListProviderInstancesWithConfig(ctx context.Conte
 	}
 	result := make([]ProviderInstanceResponse, 0, len(instances))
 	for _, inst := range instances {
-		normalizeProviderInstanceFees(inst)
-		resp := ProviderInstanceResponse{
-			FeeRate: inst.FeeRate, MethodFeeRates: inst.MethodFeeRates,
-			ID: int64(inst.ID), ProviderKey: inst.ProviderKey, Name: inst.Name,
-			SupportedTypes: splitTypes(inst.SupportedTypes), Limits: inst.Limits,
-			Enabled: inst.Enabled, RefundEnabled: inst.RefundEnabled, AllowUserRefund: inst.AllowUserRefund,
-			SortOrder: inst.SortOrder, PaymentMode: inst.PaymentMode,
-		}
-		resp.Config, err = s.decryptAndMaskConfig(inst.ProviderKey, inst.Config)
+		resp, err := s.ProviderInstanceForResponse(inst)
 		if err != nil {
-			return nil, fmt.Errorf("decrypt config for instance %d: %w", inst.ID, err)
+			return nil, err
 		}
-		result = append(result, resp)
+		result = append(result, *resp)
 	}
 	return result, nil
+}
+
+// ProviderInstanceForResponse is the shared safe projection for admin reads and
+// writes. Internal CRUD callers retain the persisted entity, including config.
+func (s *PaymentConfigService) ProviderInstanceForResponse(inst *dbent.PaymentProviderInstance) (*ProviderInstanceResponse, error) {
+	normalizeProviderInstanceFees(inst)
+	config, err := s.decryptAndMaskConfig(inst.ProviderKey, inst.Config)
+	if err != nil {
+		return nil, fmt.Errorf("mask config for instance %d: %w", inst.ID, err)
+	}
+	return &ProviderInstanceResponse{
+		FeeRate: inst.FeeRate, MethodFeeRates: inst.MethodFeeRates,
+		ID: inst.ID, ProviderKey: inst.ProviderKey, Name: inst.Name, Config: config,
+		SupportedTypes: splitTypes(inst.SupportedTypes), Limits: inst.Limits,
+		Enabled: inst.Enabled, RefundEnabled: inst.RefundEnabled, AllowUserRefund: inst.AllowUserRefund,
+		SortOrder: inst.SortOrder, PaymentMode: inst.PaymentMode,
+	}, nil
 }
 
 // decryptAndMaskConfig returns the stored config with sensitive fields omitted.
@@ -148,7 +157,8 @@ var providerSensitiveConfigFields = map[string]map[string]struct{}{
 	payment.TypeStripe:      {"secretkey": {}, "webhooksecret": {}},
 	payment.TypeAirwallex:   {"apikey": {}, "webhooksecret": {}},
 	payment.TypeBinanceUSDT: {"apikey": {}, "secretkey": {}},
-	payment.TypeBinancePay:  {"apikey": {}, "secretkey": {}},
+	payment.TypeBinancePay:  {"apikey": {}, "secretkey": {}, "proxyurl": {}},
+	payment.TypeOKXPay:      {"apikey": {}, "secretkey": {}, "passphrase": {}, "proxyurl": {}},
 }
 
 // providerPendingOrderProtectedConfigFields lists config keys that cannot be
@@ -164,6 +174,14 @@ var providerPendingOrderProtectedConfigFields = map[string]map[string]struct{}{
 	payment.TypeAirwallex:   {"clientid": {}, "apikey": {}, "webhooksecret": {}, "apibase": {}, "accountid": {}, "currency": {}},
 	payment.TypeBinanceUSDT: {"apikey": {}, "secretkey": {}, "receiverid": {}, "networks": {}},
 	payment.TypeBinancePay:  {"apikey": {}, "secretkey": {}, "receiverid": {}, "amountprefix": {}, "currency": {}, "receivelink": {}},
+	payment.TypeOKXPay:      {"apikey": {}, "secretkey": {}, "passphrase": {}, "receiverid": {}, "currency": {}},
+}
+
+// providerClearableSensitiveConfigFields lists secrets that administrators can
+// explicitly remove. Empty sensitive values otherwise mean "keep existing".
+var providerClearableSensitiveConfigFields = map[string]map[string]struct{}{
+	payment.TypeBinancePay: {"proxyurl": {}},
+	payment.TypeOKXPay:     {"proxyurl": {}},
 }
 
 func isSensitiveProviderConfigField(providerKey, fieldName string) bool {
@@ -204,7 +222,7 @@ func (s *PaymentConfigService) countPendingOrders(ctx context.Context, providerI
 			paymentorder.Or(
 				paymentorder.StatusIn(pendingOrderStatuses...),
 				paymentorder.And(
-					paymentorder.ProviderKeyEQ(payment.TypeBinancePay),
+					paymentorder.ProviderKeyIn(payment.TypeBinancePay, payment.TypeOKXPay),
 					paymentorder.StatusIn(OrderStatusExpired, OrderStatusCancelled),
 					paymentorder.CreatedAtGTE(time.Now().Add(-23*time.Hour)),
 				),
@@ -239,6 +257,7 @@ func (s *PaymentConfigService) countPendingOrdersByPlan(ctx context.Context, pla
 }
 
 var validProviderKeys = map[string]bool{
+	payment.TypeOKXPay:      true,
 	payment.TypeBEpusdt:     true,
 	payment.TypeBinanceUSDT: true,
 	payment.TypeBinancePay:  true,
@@ -246,12 +265,12 @@ var validProviderKeys = map[string]bool{
 }
 
 func (s *PaymentConfigService) CreateProviderInstance(ctx context.Context, req CreateProviderInstanceRequest) (*dbent.PaymentProviderInstance, error) {
-	if req.ProviderKey == payment.TypeBinancePay {
+	if req.ProviderKey == payment.TypeBinancePay || req.ProviderKey == payment.TypeOKXPay {
 		// New UID receivers must select a fiat protocol explicitly. Historical
 		// USDT receivers remain readable and manageable through the update path.
 		currency, err := payment.NormalizePaymentCurrency(req.Config["currency"])
 		if err != nil || strings.TrimSpace(req.Config["currency"]) == "" || currency == "USDT" {
-			return nil, infraerrors.BadRequest("VALIDATION_ERROR", "Binance UID pricing currency must be an explicit fiat currency")
+			return nil, infraerrors.BadRequest("VALIDATION_ERROR", "UID payment pricing currency must be an explicit fiat currency")
 		}
 		req.RefundEnabled, req.AllowUserRefund = false, false
 	}
@@ -325,6 +344,13 @@ func validateProviderRequest(providerKey, name, supportedTypes string) error {
 		for _, method := range splitTypes(supportedTypes) {
 			if method != payment.TypeBinancePay {
 				return infraerrors.BadRequest("VALIDATION_ERROR", "Binance UID only supports binance_pay")
+			}
+		}
+	}
+	if providerKey == payment.TypeOKXPay {
+		for _, method := range splitTypes(supportedTypes) {
+			if method != payment.TypeOKXPay {
+				return infraerrors.BadRequest("VALIDATION_ERROR", "OKX UID only supports okx_pay")
 			}
 		}
 	}
@@ -402,7 +428,40 @@ func (s *PaymentConfigService) UpdateProviderInstance(ctx context.Context, id in
 	if err != nil {
 		return nil, fmt.Errorf("load provider instance: %w", err)
 	}
-	if current.ProviderKey == payment.TypeBinancePay || current.ProviderKey == payment.TypeBinanceUSDT {
+	if current.ProviderKey == payment.TypeOKXPay {
+		return s.updateOKXProviderInstance(ctx, id, req)
+	}
+	if current.ProviderKey != payment.TypeBinancePay {
+		return s.updateProviderInstance(ctx, id, req, current)
+	}
+	tx, err := s.entClient.Tx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := lockBinanceProviderInstance(ctx, tx, id); err != nil {
+		return nil, err
+	}
+	// Reload after locking: another administrator may have saved while waiting.
+	current, err = tx.PaymentProviderInstance.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	transactional := *s
+	transactional.entClient = tx.Client()
+	updated, err := transactional.updateProviderInstance(ctx, id, req, current)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return updated.Unwrap(), nil
+}
+
+func (s *PaymentConfigService) updateProviderInstance(ctx context.Context, id int64, req UpdateProviderInstanceRequest, current *dbent.PaymentProviderInstance) (*dbent.PaymentProviderInstance, error) {
+	var err error
+	if current.ProviderKey == payment.TypeBinanceUSDT {
 		disabled := false
 		req.RefundEnabled, req.AllowUserRefund = &disabled, &disabled
 	}
@@ -436,7 +495,7 @@ func (s *PaymentConfigService) UpdateProviderInstance(ctx context.Context, id in
 			return nil, err
 		}
 	}
-	if current.ProviderKey == payment.TypeBinancePay {
+	if current.ProviderKey == payment.TypeBinancePay || current.ProviderKey == payment.TypeOKXPay {
 		disabled := false
 		req.RefundEnabled, req.AllowUserRefund = &disabled, &disabled
 		if err := validateProviderRequest(current.ProviderKey, current.Name, nextSupportedTypes); err != nil {
@@ -635,12 +694,21 @@ func (s *PaymentConfigService) mergeConfig(ctx context.Context, id int64, newCon
 	for k, v := range newConfig {
 		// Preserve existing secrets when the client submits an empty value
 		// (admin UI omits the value to indicate "leave unchanged").
-		if v == "" && isSensitiveProviderConfigField(inst.ProviderKey, k) {
+		if v == "" && isSensitiveProviderConfigField(inst.ProviderKey, k) && !isClearableSensitiveProviderConfigField(inst.ProviderKey, k) {
 			continue
 		}
 		existing[k] = v
 	}
 	return existing, nil
+}
+
+func isClearableSensitiveProviderConfigField(providerKey, fieldName string) bool {
+	fields, ok := providerClearableSensitiveConfigFields[providerKey]
+	if !ok {
+		return false
+	}
+	_, found := fields[strings.ToLower(fieldName)]
+	return found
 }
 
 // decryptConfig parses a stored provider config.
@@ -675,6 +743,33 @@ func (s *PaymentConfigService) decryptConfig(stored string) (map[string]string, 
 }
 
 func (s *PaymentConfigService) DeleteProviderInstance(ctx context.Context, id int64) error {
+	current, err := s.entClient.PaymentProviderInstance.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if current.ProviderKey == payment.TypeOKXPay {
+		return s.deleteOKXProviderInstance(ctx, id)
+	}
+	if current.ProviderKey != payment.TypeBinancePay {
+		return s.deleteProviderInstance(ctx, id)
+	}
+	tx, err := s.entClient.Tx(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := lockBinanceProviderInstance(ctx, tx, id); err != nil {
+		return err
+	}
+	transactional := *s
+	transactional.entClient = tx.Client()
+	if err := transactional.deleteProviderInstance(ctx, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *PaymentConfigService) deleteProviderInstance(ctx context.Context, id int64) error {
 	count, err := s.countPendingOrders(ctx, id)
 	if err != nil {
 		return fmt.Errorf("check pending orders: %w", err)
