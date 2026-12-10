@@ -84,7 +84,7 @@ func petCall(text, name, alias string) (string, bool) {
 
 // Recognize only the sender's own text before the ordinary ambient-chat path.
 func (s *Service) petInvocation(ctx context.Context, c Config, e Event) (string, bool, error) {
-	if e.Author.Bot || !c.Enabled || !c.allows(e.GroupID) || e.Author.MemberID == "" || s.db == nil {
+	if e.Author.Bot || !c.Enabled || c.groupPolicy(e.GroupID).DisablePet || !c.allows(e.GroupID) || e.Author.MemberID == "" || s.db == nil {
 		return "", false, nil
 	}
 	text := strings.TrimSpace(mentionPrefix.ReplaceAllString(strings.TrimSpace(e.Content), ""))
@@ -364,6 +364,7 @@ func (s *Service) petTurn(ctx context.Context, c Config, j Job, cmd petCommand) 
 }
 
 func (s *Service) sendGroupPet(ctx context.Context, c Config, j Job, arg string) error {
+	j.PetReply = true
 	cmd := parsePetCommand(arg)
 	scene, err := s.petTurn(ctx, c, j, cmd)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -528,4 +529,9 @@ func (s *Service) sendGroupPet(ctx context.Context, c Config, j Job, arg string)
 		}
 	}
 	return s.sendFormattedWithKeyboard(ctx, c, j, text, nil, seq, keyboard)
+}
+
+// Preserve group policy and bot/environment isolation for pet chat usage.
+func (current Config) petAvailable(original Config, group string) bool {
+	return current.Enabled && current.AppID == original.AppID && current.Sandbox == original.Sandbox && current.allows(group) && !current.groupPolicy(group).DisablePet
 }

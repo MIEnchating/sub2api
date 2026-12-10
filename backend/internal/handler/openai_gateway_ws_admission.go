@@ -131,5 +131,8 @@ func (h *OpenAIGatewayHandler) authorizeOpenAIWSTurn(ctx context.Context, c *gin
 		copyTerms := *terms
 		key.AgentPricing = &copyTerms
 	}
+	if err := h.apiKeyService.FreezeGroupPrices(ctx, key); err != nil {
+		return nil, service.NewOpenAIWSClientCloseError(coderws.StatusTryAgainLater, "Billing rates are temporarily unavailable", err)
+	}
 	return key, nil
 }

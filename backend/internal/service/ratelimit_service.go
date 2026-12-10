@@ -549,6 +549,10 @@ func (s *RateLimitService) handleUpstreamErrorAfterStreakReset(ctx context.Conte
 	if statusCode != http.StatusPaymentRequired && IsUpstreamBillingError(statusCode, responseBody) {
 		if account.IsCNProvider() || account.IsOpenCodeZen() {
 			s.handleCNProviderInsufficientBalance(ctx, account, upstreamMsg)
+		} else if statusCode == http.StatusForbidden && s.handleUpstreamBalance403(ctx, account, responseBody) {
+			// A relay wallet 403 uses identity-CAS recovery. A stale or failed
+			// observation must not fall through to permanent authentication state.
+			return true
 		} else {
 			msg := fmt.Sprintf("Upstream billing limit (%d): insufficient balance or quota", statusCode)
 			if upstreamMsg != "" {
@@ -1208,6 +1212,9 @@ func (s *RateLimitService) handle403(ctx context.Context, account *Account, upst
 		return false
 	}
 
+	if s.handleUpstreamBalance403(ctx, account, responseBody) {
+		return true
+	}
 	if account.Platform == PlatformAntigravity {
 		return s.handleAntigravity403(ctx, account, upstreamMsg, responseBody)
 	}

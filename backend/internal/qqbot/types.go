@@ -188,6 +188,7 @@ type Job struct {
 	AutonomousData  json.RawMessage `json:"autonomous_data,omitempty"`
 	SiteQuery       json.RawMessage `json:"site_query,omitempty"`
 	ChatExecution   json.RawMessage `json:"chat_execution,omitempty"`
+	PetReply        bool            `json:"-"`
 	TransientReply  bool            `json:"-"`
 	TriggerReason   string          `json:"trigger_reason"`
 	DecisionReason  string          `json:"decision_reason"`

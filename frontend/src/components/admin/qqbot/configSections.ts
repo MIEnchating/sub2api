@@ -17,7 +17,7 @@ export function cloneConfig<T>(value: T): T { return JSON.parse(JSON.stringify(v
 
 export function defaultGroupPolicy(id: string): QQGroupPolicy {
   return {
-    group_id: id, label: '', disable_chat: false, disable_images: false, disable_activities: false,
+    group_id: id, label: '', disable_chat: false, disable_images: false, disable_pet: false, disable_activities: false,
     disable_notifications: false, chat_daily_limit: null
   }
 }

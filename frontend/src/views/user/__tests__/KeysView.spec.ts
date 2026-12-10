@@ -22,15 +22,15 @@ const {
   getPublicSettings,
   getDashboardApiKeysUsage,
   getAvailableGroups,
-  getUserGroupRates,
+  getUserGroupPrices,
   showError,
   showInfo,
   showSuccess,
   copyToClipboard,
   isCurrentStep,
   nextStep,
-  getMatrix,
   auth,
+  getGroupOutcomes,
 } = vi.hoisted(() => ({
   listKeys: vi.fn(),
   createKey: vi.fn(),
@@ -39,15 +39,15 @@ const {
   getPublicSettings: vi.fn(),
   getDashboardApiKeysUsage: vi.fn(),
   getAvailableGroups: vi.fn(),
-  getUserGroupRates: vi.fn(),
+  getUserGroupPrices: vi.fn(),
   showError: vi.fn(),
   showInfo: vi.fn(),
   showSuccess: vi.fn(),
   copyToClipboard: vi.fn(),
   isCurrentStep: vi.fn(),
   nextStep: vi.fn(),
-  getMatrix: vi.fn(),
   auth: { isAdmin: false, user: { id: 41 } },
+  getGroupOutcomes: vi.fn(),
 }))
 
 const messages: Record<string, string> = {
@@ -122,7 +122,7 @@ vi.mock('@/api', () => ({
   },
   userGroupsAPI: {
     getAvailable: getAvailableGroups,
-    getUserGroupRates,
+    getUserGroupPrices,
   },
 }))
 
@@ -136,7 +136,7 @@ vi.mock('@/stores/app', () => ({
 
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
 
-vi.mock('@/api/channelMonitorV2', () => ({ getMatrix }))
+vi.mock('@/api/channelMonitorV2', () => ({ getGroupOutcomes }))
 
 vi.mock('@/stores/onboarding', () => ({
   useOnboardingStore: () => ({
@@ -302,8 +302,8 @@ const IconStub = {
 
 const GroupOptionItemStub = {
   name: 'GroupOptionItem',
-  props: ['name', 'userRateMultiplier'],
-  template: '<span data-test="group-option-item">{{ name }}<slot name="status" /></span>',
+  props: ['name', 'userRateMultiplier', 'userGroupPrice'],
+  template: '<span data-test="group-option-item">{{ name }} {{ userGroupPrice?.tag_name }}<slot name="status" /></span>',
 }
 
 const mountView = async (realTable = false, realDatePicker = false) => {
@@ -340,13 +340,13 @@ const mountView = async (realTable = false, realDatePicker = false) => {
         EndpointPopover: true,
         GroupBadge: realTable ? false : {
           name: 'GroupBadge',
-          props: ['name', 'rateMultiplier', 'userRateMultiplier'],
-          template: '<span data-test="group-badge">{{ name }} {{ userRateMultiplier ?? rateMultiplier }}x</span>',
+          props: ['name', 'rateMultiplier', 'userRateMultiplier', 'userGroupPrice'],
+          template: '<span data-test="group-badge">{{ name }} {{ userGroupPrice?.rate ?? userRateMultiplier ?? rateMultiplier }}x {{ userGroupPrice?.tag_name }}</span>',
         },
         GroupOptionItem: GroupOptionItemStub,
         GroupChannelStatus: {
-          props: ['rows', 'coverage', 'loading', 'unavailable'],
-          template: '<span data-group-preview :data-unavailable="unavailable">{{ rows.map(row => row.group_id).join(",") }}</span>',
+          props: ['outcomes', 'loading', 'unavailable'],
+          template: '<span data-group-preview :data-unavailable="unavailable">{{ outcomes?.[0]?.count }}</span>',
         },
         Teleport: true,
       },
@@ -413,15 +413,15 @@ describe('user KeysView column settings', () => {
     getPublicSettings.mockReset()
     getDashboardApiKeysUsage.mockReset()
     getAvailableGroups.mockReset()
-    getUserGroupRates.mockReset()
+    getUserGroupPrices.mockReset()
     showError.mockReset()
     showInfo.mockReset()
     showSuccess.mockReset()
     copyToClipboard.mockReset()
     isCurrentStep.mockReset()
     nextStep.mockReset()
-    getMatrix.mockReset()
-    getMatrix.mockResolvedValue({ items: [], coverage: null })
+    getGroupOutcomes.mockReset()
+    getGroupOutcomes.mockResolvedValue({})
 
     listKeys.mockResolvedValue({
       items: [createApiKey()],
@@ -433,7 +433,7 @@ describe('user KeysView column settings', () => {
     getPublicSettings.mockResolvedValue({})
     getDashboardApiKeysUsage.mockResolvedValue({ stats: {} })
     getAvailableGroups.mockResolvedValue([])
-    getUserGroupRates.mockResolvedValue({})
+    getUserGroupPrices.mockResolvedValue({})
     updateKey.mockResolvedValue(createApiKey())
     isCurrentStep.mockReturnValue(false)
   })
@@ -1607,55 +1607,74 @@ describe('user KeysView column settings', () => {
     getAvailableGroups.mockResolvedValue([createGroup(10, 'OpenAI')])
     getPublicSettings.mockResolvedValue({ channel_monitor_enabled: true, channel_monitor_mode: 'v2' })
     const wrapper = await mountView()
-    expect(getMatrix).not.toHaveBeenCalled()
+    expect(getGroupOutcomes).not.toHaveBeenCalled()
     await wrapper.get('[data-tour="keys-create-btn"]').trigger('click')
-    expect(getMatrix).not.toHaveBeenCalled()
+    expect(getGroupOutcomes).not.toHaveBeenCalled()
 
     const primary = wrapper.findComponent('[data-tour="key-form-group"]')
     primary.vm.$emit('open-change', true)
     await flushPromises()
-    expect(getMatrix).toHaveBeenCalledTimes(1)
-    expect(getMatrix).toHaveBeenCalledWith(
-      { range: '90m', platforms: [], groupIds: [10], models: [] },
-      'platform_group', false, expect.any(AbortSignal),
+    expect(getGroupOutcomes).toHaveBeenCalledTimes(1)
+    expect(getGroupOutcomes).toHaveBeenCalledWith(
+      [10], expect.any(AbortSignal),
     )
     primary.vm.$emit('open-change', false)
     wrapper.findComponent('[data-test="fallback-group-select"]').vm.$emit('open-change', true)
     await flushPromises()
-    expect(getMatrix).toHaveBeenCalledTimes(1)
+    expect(getGroupOutcomes).toHaveBeenCalledTimes(1)
     await wrapper.get('[data-test="close-dialog"]').trigger('click')
     await getButtonByText(wrapper, 'common.edit').trigger('click')
     wrapper.findComponent('[data-tour="key-form-group"]').vm.$emit('open-change', true)
     await flushPromises()
-    expect(getMatrix).toHaveBeenCalledTimes(1)
+    expect(getGroupOutcomes).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
 
-  it('maps inline group status by group ID and platform and still saves the chosen group', async () => {
+  it('maps inline group status by group ID and still saves the chosen group', async () => {
     const primary = createGroup(10, 'Same name')
     const fallback = createGroup(11, 'Same name')
     getAvailableGroups.mockResolvedValue([primary, fallback])
     getPublicSettings.mockResolvedValue({ channel_monitor_enabled: true, channel_monitor_mode: 'v2' })
-    getMatrix.mockResolvedValue({ coverage: null, items: [
-      { group_id: 10, platform: 'openai' },
-      { group_id: 11, platform: 'openai' },
-      { group_id: 10, platform: 'anthropic' },
-    ] })
+    getGroupOutcomes.mockResolvedValue({ 10: [{ count: 19, passed: 19 }], 11: [{ count: 100, passed: 98 }] })
     const wrapper = await mountView()
     await wrapper.get('[data-test="primary-group-trigger-1"]').trigger('click')
     await flushPromises()
     const previews = wrapper.findAll('[data-group-preview]')
-    expect(previews.map(preview => preview.text())).toEqual(['10', '11'])
+    expect(previews.map(preview => preview.text())).toEqual(['19', '100'])
     await previews[1].trigger('click')
     await flushPromises()
     expect(updateKey).toHaveBeenCalledWith(1, { group_id: 11, group_ids: [11] })
     wrapper.unmount()
   })
 
+  it('loads visible primary and fallback groups in one batch and reuses the picker snapshot when it closes', async () => {
+    const primary = createGroup(10, 'Primary')
+    const fallback = createGroup(11, 'Fallback')
+    const key = { ...createApiKey(), group_id: primary.id, group: primary }
+    listKeys.mockResolvedValue({
+      items: [{ ...key, fallback_group_id: fallback.id, fallback_group: fallback }, { ...key, id: 2 }],
+      total: 2, page: 1, page_size: 20, pages: 1,
+    })
+    getPublicSettings.mockResolvedValue({ channel_monitor_enabled: true, channel_monitor_mode: 'v2' })
+    getAvailableGroups.mockResolvedValue([primary, fallback, createGroup(12, 'Another group')])
+    getGroupOutcomes.mockResolvedValue({ 10: [{ count: 19, passed: 19 }], 11: [{ count: 5, passed: 4 }] })
+    const wrapper = await mountView()
+    expect(getGroupOutcomes.mock.calls.map(([ids]) => ids)).toEqual([[10, 11]])
+    const cells = wrapper.findAll('[data-test="group-cell"]')
+    expect(cells[0].findAll('[data-group-preview]').map(strip => strip.text())).toEqual(['19', '5'])
+    expect(cells[1].findAll('[data-group-preview]').map(strip => strip.text())).toEqual(['19'])
+    await wrapper.get('[data-test="primary-group-trigger-1"]').trigger('click')
+    await flushPromises()
+    expect(getGroupOutcomes.mock.calls.map(([ids]) => ids)).toEqual([[10, 11], [10, 11, 12]])
+    await wrapper.get('[data-test="primary-group-trigger-1"]').trigger('click')
+    expect(getGroupOutcomes).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
   it('keeps group selection working when the monitor is unavailable', async () => {
     getAvailableGroups.mockResolvedValue([createGroup(10, 'OpenAI')])
     getPublicSettings.mockResolvedValue({ channel_monitor_enabled: true, channel_monitor_mode: 'v2' })
-    getMatrix.mockRejectedValue(new Error('monitor unavailable'))
+    getGroupOutcomes.mockRejectedValue(new Error('monitor unavailable'))
     const wrapper = await mountView()
     await wrapper.get('[data-test="primary-group-trigger-1"]').trigger('click')
     await flushPromises()
@@ -1676,7 +1695,7 @@ describe('user KeysView column settings', () => {
     const wrapper = await mountView()
     await wrapper.get('[data-test="primary-group-trigger-1"]').trigger('click')
     await flushPromises()
-    expect(getMatrix).not.toHaveBeenCalled()
+    expect(getGroupOutcomes).not.toHaveBeenCalled()
     expect(wrapper.find('[data-group-preview]').exists()).toBe(false)
     wrapper.unmount()
   })
@@ -1715,6 +1734,28 @@ describe('user KeysView column settings', () => {
 
     expect(updateKey).toHaveBeenCalledWith(1, { fallback_group_id: candidate.id })
     expect(showSuccess).toHaveBeenCalledWith('Fallback group changed successfully')
+  })
+
+  it('uses each group’s own rate source in the key row and picker', async () => {
+    const primary = createGroup(10, 'GPT-ProMax')
+    const fallback = createGroup(11, 'GPT-Plus')
+    getAvailableGroups.mockResolvedValue([primary, fallback])
+    getUserGroupPrices.mockResolvedValue({
+      10: { rate: 0.155, source: 'tag', tag_name: '元老' },
+      11: { rate: 0.16, source: 'tag', tag_name: '内测' },
+    })
+    listKeys.mockResolvedValue({
+      items: [{ ...createApiKey(), group_id: 10, group: primary, fallback_group_id: 11, fallback_group: fallback }],
+      total: 1, page: 1, page_size: 20, pages: 1,
+    })
+    const wrapper = await mountView()
+    expect(wrapper.get('[data-test="primary-group-trigger-1"]').text()).toContain('元老')
+    expect(wrapper.get('[data-test="fallback-group-trigger-1"]').text()).toContain('内测')
+    await wrapper.get('[data-test="primary-group-trigger-1"]').trigger('click')
+    expect(wrapper.findAll('[data-test="group-option-item"]').map(option => option.text())).toEqual(
+      expect.arrayContaining([expect.stringContaining('GPT-ProMax 元老'), expect.stringContaining('GPT-Plus 内测')]),
+    )
+    wrapper.unmount()
   })
 
   it('clears the fallback group from the quick selector', async () => {
@@ -1794,13 +1835,13 @@ describe('user KeysView column settings', () => {
     beforeEach(() => {
       setKeys({ ...createApiKey(), group_id: group.id, group })
       getAvailableGroups.mockResolvedValue([group])
-      getUserGroupRates.mockResolvedValue({ 42: 1.3 })
+      getUserGroupPrices.mockResolvedValue({ 42: { rate: 1.3 } })
     })
 
     it.each([0.5, 0, null])('refreshes the row after an override changes to %s', async (rate) => {
       const wrapper = await mountView()
       expect(wrapper.get('[data-test="key-group"]').text()).toContain('1.3x')
-      getUserGroupRates.mockResolvedValue(rate === null ? {} : { 42: rate })
+      getUserGroupPrices.mockResolvedValue(rate === null ? {} : { 42: { rate } })
 
       await wrapper.get('button[title="Refresh"]').trigger('click')
       await flushPromises()
@@ -1812,39 +1853,39 @@ describe('user KeysView column settings', () => {
     it.each(['create', 'edit'])('refreshes pricing when opening the %s dialog', async (mode) => {
       const wrapper = await mountView()
       getAvailableGroups.mockResolvedValue([{ ...group, rate_multiplier: 0.4 }])
-      getUserGroupRates.mockResolvedValue({ 42: 0.5 })
+      getUserGroupPrices.mockResolvedValue({ 42: { rate: 0.5 } })
 
       await getButtonByText(wrapper, mode === 'create' ? 'Create API Key' : 'common.edit').trigger('click')
       await flushPromises()
 
-      expect(formOption(wrapper)).toMatchObject({ rate: 0.4, userRate: 0.5 })
+      expect(formOption(wrapper)).toMatchObject({ rate: 0.4, userPrice: { rate: 0.5 } })
       expect(wrapper.get('[data-test="key-group"]').text()).toContain('0.5x')
-      expect(getUserGroupRates).toHaveBeenCalledTimes(2)
+      expect(getUserGroupPrices).toHaveBeenCalledTimes(2)
     })
 
     it('refreshes the inline group selector without reloading the page', async () => {
       const wrapper = await mountView()
-      getUserGroupRates.mockResolvedValue({ 42: 0.5 })
+      getUserGroupPrices.mockResolvedValue({ 42: { rate: 0.5 } })
 
       await wrapper.get('[data-test="key-group"] button').trigger('click')
       await flushPromises()
 
       const option = wrapper.findComponent({ name: 'GroupOptionItem' })
-      expect(option.props('userRateMultiplier')).toBe(0.5)
+      expect(option.props('userGroupPrice')?.rate).toBe(0.5)
       expect(wrapper.get('[data-test="key-group"]').text()).toContain('0.5x')
     })
 
     it('keeps the previous pricing together and reports a failed refresh', async () => {
       const wrapper = await mountView()
       getAvailableGroups.mockResolvedValue([{ ...group, rate_multiplier: 0.4 }])
-      getUserGroupRates.mockRejectedValueOnce(new Error('Unavailable'))
+      getUserGroupPrices.mockRejectedValueOnce(new Error('Unavailable'))
 
       await wrapper.get('button[title="Refresh"]').trigger('click')
       await flushPromises()
 
       expect(showError).toHaveBeenCalledWith('keys.failedToLoad')
       expect(wrapper.get('[data-test="key-group"]').text()).toContain('1.3x')
-      getUserGroupRates.mockResolvedValue({ 42: 0.5 })
+      getUserGroupPrices.mockResolvedValue({ 42: { rate: 0.5 } })
       await wrapper.get('button[title="Refresh"]').trigger('click')
       await flushPromises()
       expect(wrapper.get('[data-test="key-group"]').text()).toContain('0.5x')
@@ -1852,17 +1893,17 @@ describe('user KeysView column settings', () => {
 
     it('does not let an older refresh overwrite the dialog pricing', async () => {
       const wrapper = await mountView()
-      const olderRates = deferred<Record<number, number>>()
-      getUserGroupRates.mockReturnValueOnce(olderRates.promise)
+      const olderRates = deferred<Record<number, { rate: number }>>()
+      getUserGroupPrices.mockReturnValueOnce(olderRates.promise)
       await wrapper.get('button[title="Refresh"]').trigger('click')
 
-      getUserGroupRates.mockResolvedValue({ 42: 0.5 })
+      getUserGroupPrices.mockResolvedValue({ 42: { rate: 0.5 } })
       await wrapper.get('[data-tour="keys-create-btn"]').trigger('click')
       await flushPromises()
-      olderRates.resolve({ 42: 1.3 })
+      olderRates.resolve({ 42: { rate: 1.3 } })
       await flushPromises()
 
-      expect(formOption(wrapper)).toMatchObject({ userRate: 0.5 })
+      expect(formOption(wrapper)).toMatchObject({ userPrice: { rate: 0.5 } })
       expect(wrapper.get('[data-test="key-group"]').text()).toContain('0.5x')
     })
   })
@@ -2158,7 +2199,7 @@ describe('Issue1081 multi-group site policy', () => {
     localStorage.clear()
     listKeys.mockReset().mockResolvedValue({ items: [{ ...createApiKey(), group_id: 42, group_ids: [42, 43] }], total: 1 })
     getAvailableGroups.mockResolvedValue([{ id: 42, name: 'Primary', platform: 'openai' }, { id: 43, name: 'Extra', platform: 'openai' }])
-    getUserGroupRates.mockResolvedValue({})
+    getUserGroupPrices.mockResolvedValue({})
     getDashboardApiKeysUsage.mockResolvedValue({ stats: {} })
     getConcurrency.mockResolvedValue({ items: [] })
     createKey.mockClear()

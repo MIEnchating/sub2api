@@ -65,7 +65,8 @@ var (
 
 // UserListFilters contains all filter options for listing users
 type UserListFilters struct {
-	SkipLiveUsage bool   // Admin display snapshots are loaded independently.
+	SkipLiveUsage bool // Admin display snapshots are loaded independently.
+	TagID         int64
 	Status        string // User status filter
 	Role          string // User role filter
 	Search        string // Search in email, username

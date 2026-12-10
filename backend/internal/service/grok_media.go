@@ -237,6 +237,12 @@ func parseGrokMediaMultipartRequest(contentType string, body []byte, info *GrokM
 		name := strings.TrimSpace(part.FormName())
 		if name == "" {
 			_ = part.Close()
+			// Validated video requests must account for every part before the
+			// original body is relayed. Go 1.27.5 ignores extended name*= params;
+			// silently skipping them could disagree with the upstream decoder.
+			if visitField != nil {
+				return fmt.Errorf("video multipart part requires a valid form field name")
+			}
 			continue
 		}
 		// The body is already bounded by the request body limit; truncating a part

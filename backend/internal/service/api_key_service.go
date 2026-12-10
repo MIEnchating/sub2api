@@ -1408,7 +1408,7 @@ func (s *APIKeyService) GetUserGroupRates(ctx context.Context, userID int64) (ma
 	if s.userGroupRateRepo == nil {
 		return nil, nil
 	}
-	rates, err := s.userGroupRateRepo.GetByUserID(ctx, userID)
+	rates, err := effectiveUserRates(ctx, s.userGroupRateRepo, userID)
 	if err != nil {
 		return nil, fmt.Errorf("get user group rates: %w", err)
 	}
@@ -1446,6 +1446,59 @@ func (s *APIKeyService) GetUserGroupDeniedModels(ctx context.Context, userID int
 		return nil, fmt.Errorf("get user group denied models: %w", err)
 	}
 	return denied, nil
+}
+
+// GetAvailableGroupPriceDetails exposes an override and its effective source only
+// for groups the caller can currently bind. Groups without an override are omitted.
+func (s *APIKeyService) GetAvailableGroupPriceDetails(ctx context.Context, userID int64) (map[int64]GroupPrice, error) {
+	prices := make(map[int64]GroupPrice)
+	if s.userGroupRateRepo == nil {
+		return prices, nil
+	}
+
+	if reader, ok := s.userGroupRateRepo.(effectiveGroupPriceReader); ok {
+		var err error
+		prices, err = reader.EffectiveGroupPrices(ctx, userID)
+		if err != nil {
+			return nil, fmt.Errorf("get user group price details: %w", err)
+		}
+	} else {
+		rates, err := s.userGroupRateRepo.GetByUserID(ctx, userID)
+		if err != nil {
+			return nil, fmt.Errorf("get user group rates: %w", err)
+		}
+		for groupID, rate := range rates {
+			prices[groupID] = GroupPrice{Rate: rate, Source: "personal"}
+		}
+	}
+
+	if len(prices) == 0 {
+		return prices, nil
+	}
+	available, err := s.GetAvailableGroups(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	visible := make(map[int64]GroupPrice)
+	for _, group := range available {
+		if price, ok := prices[group.ID]; ok {
+			visible[group.ID] = price
+		}
+	}
+	return visible, nil
+}
+
+// GetAvailableGroupRates exposes only rates for groups the caller can currently bind.
+func (s *APIKeyService) GetAvailableGroupRates(ctx context.Context, userID int64) (map[int64]float64, error) {
+	prices, err := s.GetAvailableGroupPriceDetails(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	rates := make(map[int64]float64, len(prices))
+	for groupID, price := range prices {
+		rates[groupID] = price.Rate
+	}
+	return rates, nil
 }
 
 // CheckAPIKeyQuotaAndExpiry checks if the API key is valid for use (not expired, quota not exhausted)

@@ -592,6 +592,9 @@ func (s *Service) authorizedQQDelivery(parent context.Context, previous Config, 
 	if err != nil {
 		return nil, err
 	}
+	if j.PetReply && !current.petAvailable(previous, j.GroupID) {
+		return nil, ErrDisabled
+	}
 	if !current.Enabled || !current.allows(j.GroupID) || (j.AppID != "" && current.AppID != j.AppID) || deliveryAuthorization(current) != deliveryAuthorization(previous) {
 		return nil, ErrDisabled
 	}

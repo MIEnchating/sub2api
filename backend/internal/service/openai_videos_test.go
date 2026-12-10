@@ -189,6 +189,50 @@ func TestOpenAIVideoRejectsAmbiguousModerationMultipart(t *testing.T) {
 	}
 }
 
+func TestOpenAIVideoMultipartDispositionValidation(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		disposition string
+		fileName    string // Nonempty for accepted mask uploads.
+	}{
+		{"missing_name", `form-data; filename="mask.png"`, ""},
+		{"empty_name", `form-data; name=""; filename="mask.png"`, ""},
+		{"invalid_disposition", `form-data; name="mask`, ""},
+		{"non_form_data", `attachment; name="mask"; filename="mask.png"`, ""},
+		// Extended names are ignored by Go 1.27.5, but older upstream decoders
+		// may interpret them. Never relay these parts without validation.
+		{"extended_name", `form-data; name*=utf-8''mask; filename="mask.png"`, ""},
+		{"extended_unicode_name", `form-data; name*=utf-8''ma%C5%BFk; filename="mask.png"`, ""},
+		{"literal_unicode_name", `form-data; name="maſk"; filename="mask.png"`, ""},
+		{"canonical_name", `form-data; name="mask"; filename="mask.png"`, "mask.png"},
+		{"unicode_filename", `form-data; name="mask"; filename*=utf-8''%E9%81%AE%E7%BD%A9.png`, "遮罩.png"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var body bytes.Buffer
+			writer := multipart.NewWriter(&body)
+			require.NoError(t, writer.WriteField("model", "example"))
+			require.NoError(t, writer.WriteField("seconds", "5"))
+			part, err := writer.CreatePart(textproto.MIMEHeader{
+				"Content-Disposition": {tc.disposition},
+				"Content-Type":        {"image/png"},
+			})
+			require.NoError(t, err)
+			_, err = part.Write([]byte("mask"))
+			require.NoError(t, err)
+			require.NoError(t, writer.Close())
+			info, err := ParseOpenAIVideoRequest(writer.FormDataContentType(), body.Bytes())
+			if tc.fileName == "" {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.NotNil(t, info.MaskUpload)
+			require.Equal(t, tc.fileName, info.MaskUpload.FileName)
+			require.Contains(t, string(info.ModerationBody()), "data:image/png;base64,bWFzaw==")
+		})
+	}
+}
+
 func TestOpenAIVideoModerationMultipartPreservesMultipleImages(t *testing.T) {
 	contentType, body := openAIVideoTestMultipart(t, []openAIVideoTestPart{
 		{"prompt", "waves", ""},

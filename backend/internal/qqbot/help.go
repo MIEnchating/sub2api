@@ -76,7 +76,7 @@ func (s *Service) loadHelpConfig(ctx context.Context, c Config, group string) (h
 			return h, fmt.Errorf("读取帮助推荐配置失败: %w", err)
 		}
 	}
-	if s.db != nil && c.Enabled && c.allows(group) {
+	if s.db != nil && c.Enabled && c.allows(group) && !c.groupPolicy(group).DisablePet {
 		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM qq_bot_group_pets WHERE app_id=$1 AND sandbox=$2 AND group_id=$3 AND adopted)`, c.AppID, c.Sandbox, group).Scan(&h.petAdopted); err != nil {
 			return h, err
 		}

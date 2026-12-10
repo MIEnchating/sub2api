@@ -55,6 +55,7 @@ export function defaultHealthNotificationConfig(): QQHealthNotificationConfig {
     ttft_seconds: 10, failure_minutes: 3, recovery_minutes: 2, cooldown_minutes: 30 }
 }
 export interface QQGroupPolicy {
+  disable_pet?: boolean
   disable_autonomous?: boolean; disable_moderation?: boolean; group_id: string; label: string; disable_chat: boolean; disable_images: boolean
   disable_activities: boolean; disable_notifications: boolean; chat_daily_limit: number | null
 }

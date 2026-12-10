@@ -323,7 +323,9 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	if s.cfg != nil {
 		multiplier = s.cfg.Default.RateMultiplier
 	}
-	if apiKey.GroupID != nil && apiKey.Group != nil {
+	if p := apiKey.billingGroupPrice(); p != nil {
+		multiplier = p.Rate
+	} else if apiKey.GroupID != nil && apiKey.Group != nil {
 		multiplier = s.ResolveUserGroupRateMultiplier(ctx, user.ID, *apiKey.GroupID, apiKey.Group.RateMultiplier)
 	}
 	// Account-side group multiplier is independent from RateMultiplier (which
@@ -552,6 +554,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		SLAExcluded:              result.SLAExcluded,
 		CustomerCostDetails:      customerCostDetails,
 		Platform:                 usagePlatformForRequest(ctx, account, apiKey, input.QuotaPlatform),
+		GroupPrice:               apiKey.billingGroupPrice(),
 		UserID:                   user.ID,
 		APIKeyID:                 apiKey.ID,
 		AccountID:                account.ID,
@@ -620,8 +623,13 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	}
 	if isVideoUsage && (cost == nil || cost.BillingMode != string(BillingModeToken)) {
 		usageLog.RateMultiplier = videoMultiplier
+		if apiKey.Group != nil && apiKey.Group.VideoRateIndependent {
+			usageLog.GroupPrice = &GroupPrice{Rate: videoMultiplier, Source: "video"}
+		}
 	} else if result.ImageCount > 0 && (cost == nil || cost.BillingMode != string(BillingModeToken)) {
 		usageLog.RateMultiplier = imageMultiplier
+		// Native image billing retains its own multiplier, without fork price attribution.
+		usageLog.GroupPrice = nil
 	} else if deepseekSettlementUsage(ctx) != nil {
 		usageLog.RateMultiplier = baseMultiplier
 	} else {

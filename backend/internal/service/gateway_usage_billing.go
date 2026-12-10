@@ -1185,7 +1185,9 @@ func (s *GatewayService) recordUsageMultipliers(ctx context.Context, apiKey *API
 	if s.cfg != nil {
 		multiplier = s.cfg.Default.RateMultiplier
 	}
-	if apiKey.GroupID != nil && apiKey.Group != nil {
+	if p := apiKey.billingGroupPrice(); p != nil {
+		multiplier = p.Rate
+	} else if apiKey.GroupID != nil && apiKey.Group != nil {
 		multiplier = apiKey.Group.RateMultiplier
 		if user != nil {
 			multiplier = s.ResolveUserGroupRateMultiplier(ctx, user.ID, *apiKey.GroupID, multiplier)
@@ -1748,6 +1750,7 @@ func (s *GatewayService) buildRecordUsageLog(
 	}
 	usageLog := &UsageLog{
 		Platform:                 usagePlatformForRequest(ctx, account, apiKey, input.QuotaPlatform),
+		GroupPrice:               apiKey.billingGroupPrice(),
 		UserID:                   user.ID,
 		APIKeyID:                 apiKey.ID,
 		AccountID:                account.ID,
@@ -1795,6 +1798,8 @@ func (s *GatewayService) buildRecordUsageLog(
 	}
 	if result.ImageCount > 0 && (cost == nil || cost.BillingMode != string(BillingModeToken)) {
 		usageLog.RateMultiplier = imageMultiplier
+		// Native image billing retains its own multiplier, without fork price attribution.
+		usageLog.GroupPrice = nil
 	}
 	if cost != nil {
 		usageLog.InputCost = cost.InputCost

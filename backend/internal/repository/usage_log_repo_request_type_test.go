@@ -113,6 +113,7 @@ func TestUsageLogRepositoryCreateSyncRequestTypeAndLegacyFields(t *testing.T) {
 			nil,              // customer_cost_details
 			nil,              // procurement_cost_snapshot
 			false,            // sla_excluded
+			nil,              // group_price
 		).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "created_at"}).AddRow(int64(99), createdAt))
 
@@ -217,6 +218,7 @@ func TestUsageLogRepositoryCreate_PersistsServiceTier(t *testing.T) {
 			nil,              // customer_cost_details
 			nil,              // procurement_cost_snapshot
 			false,            // sla_excluded
+			nil,              // group_price
 		).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "created_at"}).AddRow(int64(100), createdAt))
 
@@ -1001,6 +1003,7 @@ func TestScanUsageLogRequestTypeAndLegacyFallback(t *testing.T) {
 			sql.NullString{}, // customer_cost_details
 			sql.NullString{}, // procurement_cost_snapshot
 			false,            // sla_excluded
+			sql.NullString{}, // group_price
 			sql.NullString{}, // quality_usage
 		}})
 		require.NoError(t, err)
@@ -1091,6 +1094,7 @@ func TestScanUsageLogRequestTypeAndLegacyFallback(t *testing.T) {
 			sql.NullString{}, // customer_cost_details
 			sql.NullString{}, // procurement_cost_snapshot
 			false,            // sla_excluded
+			sql.NullString{}, // group_price
 			sql.NullString{}, // quality_usage
 		}})
 		require.NoError(t, err)
@@ -1164,6 +1168,7 @@ func TestScanUsageLogRequestTypeAndLegacyFallback(t *testing.T) {
 			sql.NullString{}, // customer_cost_details
 			sql.NullString{}, // procurement_cost_snapshot
 			false,            // sla_excluded
+			sql.NullString{}, // group_price
 			sql.NullString{}, // quality_usage
 		}})
 		require.NoError(t, err)
@@ -1238,6 +1243,7 @@ func TestScanUsageLogRequestTypeAndLegacyFallback(t *testing.T) {
 			sql.NullString{}, // customer_cost_details
 			sql.NullString{}, // procurement_cost_snapshot
 			false,            // sla_excluded
+			sql.NullString{}, // group_price
 			sql.NullString{}, // quality_usage
 		}})
 		require.NoError(t, err)

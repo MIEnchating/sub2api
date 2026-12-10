@@ -216,6 +216,10 @@ func admitLoadedAPIKey(c *gin.Context, apiKey *service.APIKey, apiKeyService *se
 		return
 	}
 
+	if (!skipBilling || billingInfoRequest) && apiKeyService.FreezeGroupPrices(ctx, apiKey) != nil {
+		AbortWithError(c, http.StatusServiceUnavailable, "PRICING_UNAVAILABLE", "Billing rates are temporarily unavailable")
+		return
+	}
 	// ── 5. 按端点需要加载订阅 ───────────────────────────────────
 
 	var subscription *service.UserSubscription

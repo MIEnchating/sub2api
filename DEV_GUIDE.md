@@ -53,7 +53,7 @@ npm install -g pnpm
 
 ### CI 要求
 
-- Go 版本以 `backend/go.mod` 为准（当前 **1.27.4**，修复 GO-2026-6859）：`backend-ci.yml`、`release.yml`、`security-scan.yml` 均通过 `go-version-file` 安装选定源码的版本，再用 `GOTOOLCHAIN=local go env GOVERSION` 精确校验。升级时同步更新 `Dockerfile`、`deploy/Dockerfile`、`backend/Dockerfile`、`deploy/Dockerfile.updater`、`deploy/openai-vm/Dockerfile.bridge` 的 Go 构建镜像，以及 `tools/ipv6-egress/go.mod` 和构建说明。外层验证也从候选的 `backend/go.mod` 选择镜像；Release 的所有矩阵二进制和宿主 updater 使用同一工具链，版本、源码提交及 SHA256 元数据仍由发布工具校验。
+- Go 版本以 `backend/go.mod` 为准（当前 **1.27.5**，覆盖 GO-2026-6859 及 GO-2026-7037/7038/7039/7049/7051/7052）：`backend-ci.yml`、`release.yml`、`security-scan.yml` 均通过 `go-version-file` 安装选定源码的版本，再用 `GOTOOLCHAIN=local go env GOVERSION` 精确校验。升级时同步更新 `Dockerfile`、`deploy/Dockerfile`、`backend/Dockerfile`、`deploy/Dockerfile.updater` 的 Go 构建镜像，以及 `tools/ipv6-egress/go.mod` 和构建说明。外层验证也从候选的 `backend/go.mod` 选择镜像；Release 的所有矩阵二进制和宿主 updater 使用同一工具链，版本、源码提交及 SHA256 元数据仍由发布工具校验。
 - 前端使用 `pnpm install --frozen-lockfile`，必须提交 `pnpm-lock.yaml`
 
 ### 本地测试命令

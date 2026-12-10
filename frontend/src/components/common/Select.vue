@@ -148,6 +148,7 @@ interface Props {
   placeholder?: string
   disabled?: boolean
   error?: boolean
+  matchTriggerWidth?: boolean
   searchable?: boolean | 'auto'
   searchPlaceholder?: string
   emptyText?: string
@@ -157,8 +158,6 @@ interface Props {
   creatablePrefix?: string
   clearable?: boolean
   multiple?: boolean
-  /** Keep form dropdowns aligned with their trigger instead of sizing to long option content. */
-  matchTriggerWidth?: boolean
   id?: string
   ariaLabel?: string
   ariaDescribedby?: string
@@ -245,6 +244,8 @@ const dropdownStyle = computed(() => {
     maxWidth: `${availableWidth}px`,
     zIndex: '100000020'
   }
+
+  if (props.matchTriggerWidth) style.width = `${minWidth}px`
 
   if (dropdownPosition.value === 'top') {
     style.bottom = `${window.innerHeight - rect.top + 4}px`

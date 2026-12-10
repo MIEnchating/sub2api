@@ -61,7 +61,7 @@ func TestUpdateServicePendingRestartPrecedesReleaseLookup(t *testing.T) {
 			}
 			svc := NewUpdateService(&updateServiceCacheStub{}, client, "2.0.0", "release")
 			// The running version remains unchanged after an install or rollback.
-			svc.restartRequired = true
+			svc.requireRestart()
 
 			var err error
 			if scenario == "version-rollback-offline" {
@@ -145,6 +145,10 @@ func runUpdateInstallScenario(t *testing.T, scenario string) {
 	}
 
 	before := updateInstallFileHashes(t, executable)
+	status := svc.GetUpdateStatus()
+	require.True(t, status.RestartRequired)
+	require.False(t, status.InProgress)
+	require.Equal(t, "2026.10.19", status.Version, "installed version must not be reported as the running version")
 	if scenario == "update-rollback" || scenario == "rollback-rollback" {
 		err = svc.Rollback()
 	} else {

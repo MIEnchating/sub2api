@@ -64,10 +64,17 @@ export interface UserProfileSourceContext {
   provider_label?: string | null
 }
 
+export interface UserTag {
+  id: number
+  name: string
+  color: string
+}
+
 export interface User {
   id: number
   username: string
   email: string
+  tags?: UserTag[]
   avatar_url?: string | null
   avatar_source?: string | UserProfileSourceContext | null
   username_source?: string | UserProfileSourceContext | null
@@ -1620,6 +1627,8 @@ export interface Account {
     }
     codex_referral_snapshot?: import('./openaiReferrals').OpenAIReferralEligibility | null
     auto_reset_credit_enabled?: boolean
+    auto_reset_credit_5h_disabled?: boolean
+    auto_reset_credit_7d_disabled?: boolean
     auto_reset_credit_5h_threshold?: number
     auto_reset_credit_7d_threshold?: number
     codex_ticket_enabled?: boolean
@@ -2328,6 +2337,7 @@ export interface UsageLogAccountSummary {
 }
 
 export interface AdminUsageLog extends UsageLog {
+  group_price?: { rate: number; source: 'tag' | 'personal' | 'group' | 'image' | 'video'; tag_id?: number; tag_name?: string }
   quality_usage?: {
     input_tokens: number | null
     output_tokens: number | null

@@ -49,6 +49,7 @@ describe('ProfileView', () => {
     authState.user = {
       id: 1,
       username: 'alice',
+      tags: [{ id: 7, name: '元老', color: '#ff9900' }],
       email: 'alice@example.com',
       role: 'user',
       balance: 10,
@@ -81,7 +82,9 @@ describe('ProfileView', () => {
           SecurityRecords: { template: '<div data-testid="profile-security-records" />' },
           AppLayout: { template: '<div><slot /></div>' },
           StatCard: { template: '<div class="stat-card" />' },
-          ProfileInfoCard: { template: '<div data-testid="profile-info-card" />' },
+          ProfileInfoCard: { name: 'ProfileInfoCard', props: ['user'], template: '<div data-testid="profile-info-card" />' },
+          ProfileQQBotCard: true,
+          ProfilePasskeyCard: true,
           ProfileBalanceNotifyCard: { template: '<div data-testid="profile-balance-notify-card" />' },
           ProfilePasswordForm: { template: '<div data-testid="profile-password-form" />' },
           ProfileTotpCard: { template: '<div data-testid="profile-totp-card" />' },
@@ -92,6 +95,9 @@ describe('ProfileView', () => {
 
     await flushPromises()
 
+    expect(refreshUserMock).toHaveBeenCalledOnce()
+    expect(wrapper.getComponent({ name: 'ProfileInfoCard' }).props('user').tags)
+      .toEqual([{ id: 7, name: '元老', color: '#ff9900' }])
     expect(wrapper.findAll('.stat-card')).toHaveLength(0)
     expect(wrapper.find('[data-testid="profile-security-records"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="profile-shell"]').exists()).toBe(true)

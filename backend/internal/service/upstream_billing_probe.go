@@ -432,7 +432,10 @@ func (s *UpstreamBillingProbeService) RunDue(ctx context.Context) error {
 	due := make([]Account, 0, len(accounts))
 	for i := range accounts {
 		account := accounts[i]
-		if !isUpstreamBillingProbeAccount(&account) || !account.IsActive() || (settings.Enabled && !upstreamBillingProbeEnabled(&account)) {
+		if !isUpstreamBillingProbeAccount(&account) || !upstreamBillingProbeCollectible(&account) {
+			continue
+		}
+		if settings.Enabled && !upstreamBillingProbeEnabled(&account) {
 			continue
 		}
 		if _, limited := account.UpstreamBillingRateLimit(); !settings.Enabled && !limited {
@@ -554,7 +557,7 @@ func (s *UpstreamBillingProbeService) probeAccountWithPolicy(ctx context.Context
 			return nil, ErrUpstreamBillingProbeAccountInvalid
 		}
 		if requireEnabled {
-			if !account.IsActive() || !upstreamBillingProbeEnabled(account) {
+			if !upstreamBillingProbeCollectible(account) || !upstreamBillingProbeEnabled(account) {
 				return nil, nil
 			}
 			if _, limited := account.UpstreamBillingRateLimit(); requireRateLimit && !limited {

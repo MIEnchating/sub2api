@@ -24,6 +24,7 @@ type User struct {
 	Status           string
 	AllowedGroups    []int64
 	ObserverGroupIDs []int64
+	Tags             []UserTag
 	// RestrictPublicGroups narrows the public groups this user may bind to the
 	// ones listed in AllowedGroups. False keeps the default, where every public
 	// group is bindable.

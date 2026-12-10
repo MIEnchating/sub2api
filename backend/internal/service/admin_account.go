@@ -132,6 +132,7 @@ var duplicateAccountDiscardedExtraKeys = map[string]struct{}{
 	"quota_weekly_reset_at": {},
 	// Provider observations, capability probes, and transient scheduling state.
 	"model_rate_limits":                      {},
+	"pool_error_guard_state":                 {},
 	QualityModelIsolationKey:                 {},
 	"session_window_utilization":             {},
 	"passive_usage_7d_utilization":           {},
@@ -352,6 +353,9 @@ func (s *adminServiceImpl) DuplicateAccount(ctx context.Context, id int64, actor
 	accountExtra, err := normalizeOpenAILongContextBillingExtra(input.Platform, input.Extra)
 	if err != nil {
 		return nil, fmt.Errorf("normalize duplicate account extra: %w", err)
+	}
+	if err := ValidatePoolErrorGuard(input.Credentials); err != nil {
+		return nil, err
 	}
 	if err := ValidateModelMappingMode(input.Credentials); err != nil {
 		return nil, err
@@ -682,6 +686,9 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 	}
 
 	// 校验并规范化请求头覆写配置（header 名小写化、格式检查）
+	if err := ValidatePoolErrorGuard(input.Credentials); err != nil {
+		return nil, err
+	}
 	if err := ValidateModelMappingMode(input.Credentials); err != nil {
 		return nil, err
 	}
@@ -1021,6 +1028,9 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 	}
 	// 放在 credentials 分支之外：只改账号类型（不带 credentials）的更新同样要拦，
 	// 否则 api_key 账号改成 OAuth 后会把带变量的覆写值留在 OAuth 账号上。
+	if err := ValidatePoolErrorGuard(account.Credentials); err != nil {
+		return nil, err
+	}
 	if err := ValidateHeaderOverrideVariableUsage(account.Type, account.Credentials); err != nil {
 		return nil, err
 	}
@@ -1253,6 +1263,9 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 			delete(account.Extra, OpenCodeGoUsageSnapshotExtraKey)
 		}
 	}
+	if account.Extra != nil && !isOpenAIAutoResetCreditAccount(account) {
+		stripOpenAIAutoResetCreditManagedExtra(account.Extra, true)
+	}
 	// 只在指针非 nil 时更新 Concurrency（支持设置为 0）
 	if input.Concurrency != nil {
 		account.Concurrency = normalizeAccountConcurrency(account.Platform, account.Type, *input.Concurrency)
@@ -1449,6 +1462,7 @@ func (s *adminServiceImpl) UpdateAccountExtra(ctx context.Context, id int64, upd
 	// Dedicated quality restore/runtime paths use their own transaction/UpdateExtra.
 	updates = SanitizeExcelBPSAuthorizationExtra(updates)
 	delete(updates, QualityModelIsolationKey)
+	delete(updates, "pool_error_guard_state")
 	delete(updates, OAuthDegradationActionExtraKey)
 	if err := ValidateModelWhitelistAutoSyncExtra(updates); err != nil {
 		return err
@@ -1950,6 +1964,9 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 	}
 
 	// 校验并规范化请求头覆写配置（批量路径为 JSONB 顶层 key 合并，直接校验增量即可）
+	if err := ValidatePoolErrorGuard(input.Credentials); err != nil {
+		return nil, err
+	}
 	if err := ValidateModelMappingMode(input.Credentials); err != nil {
 		return nil, err
 	}

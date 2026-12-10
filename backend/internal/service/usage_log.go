@@ -110,6 +110,7 @@ type UsageLog struct {
 	// Platform snapshots the concrete upstream provider at request time. Gateway
 	// accounts use the resolved request target. Empty is unknown legacy data.
 	Platform   string
+	GroupPrice *GroupPrice
 	ID         int64
 	UserID     int64
 	APIKeyID   int64

@@ -116,6 +116,8 @@ type renamedMigration struct {
 }
 
 var renamedMigrations = map[string]renamedMigration{
+	"436_usage_group_price.sql":                             {previousName: "386_usage_group_price.sql", fileChecksum: "b64c744027ce63d664195701261098b5511c46ccfbda9c24893c91f6f53143b6", checksum: "beb4c39d2c4eb2dfe2bde10925989f494cf1e749f3750b4fa560b21121276b0f", equivalent: false},
+	"435_user_tags.sql":                                     {previousName: "385_user_tags.sql", fileChecksum: "8cc19f85df9dcf05bfbfd9ebd9d6e68c2f48fc83ea6eaedac4f137e486534054", checksum: "e12e0b47a6d0c413b78f558ab1f61bc1a22b52f0700e65acdc57e7d3175db997", equivalent: true},
 	"433_agent_group_reseller.sql":                          {previousName: "412_agent_group_reseller.sql", fileChecksum: "9f14ff291c2f85d7c06e12b73e303eb4e68675387e418900274b08b71cbd682a", checksum: "e12fc304bf04724b76d496ed91b3f1492f5d6d13b8e258095b80289b4a066d30", equivalent: true},
 	"432_okx_uid_payment.sql":                               {previousName: "411_okx_uid_payment.sql", fileChecksum: "b81546fa3ecd26e5a467f155ece284fc02dce91cccb938a391d346778b56b497", checksum: "a3eebe76d44d21d3f9f92dbfdebfaea925a2bf07c50c0ceb5bd2e62b94ea02c6", equivalent: true},
 	"431_reconcile_binance_uid_payment.sql":                 {previousName: "410_binance_uid_payment.sql", fileChecksum: "dce71f522aedfe5c3907b11a63cd69b3ccca53fe1cbe2de634916098c1f34686", checksum: "1086c422d7478d5d9f591d35b882eded7aa2d73bc56f53d14b594952698200ee", equivalent: false},

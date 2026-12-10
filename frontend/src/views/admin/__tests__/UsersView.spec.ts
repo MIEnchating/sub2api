@@ -3,11 +3,23 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { reactive } from 'vue'
 
 import type { AdminUser, UserAttributeDefinition } from '@/types'
 import UsersView from '../UsersView.vue'
+import { listTags } from '@/api/admin/userTags'
 
 enableAutoUnmount(afterEach)
+const tagRoute = reactive({ query: {} as { tag?: string } })
+const replaceRoute = vi.fn()
+vi.mock('vue-router', async importOriginal => ({
+  ...await importOriginal<typeof import('vue-router')>(),
+  useRoute: () => tagRoute,
+  useRouter: () => ({ replace: replaceRoute })
+}))
+vi.mock('@/api/admin/userTags', () => ({
+  listTags: vi.fn().mockResolvedValue([{ id: 4, name: '元老', color: '#b45309', members: 2, rates: {} }, { id: 5, name: 'VIP', members: 1, rates: {} }])
+}))
 
 const {
   listUsers,
@@ -71,8 +83,8 @@ vi.mock('vue-i18n', async () => {
   return {
     ...actual,
     useI18n: () => ({
-      t: (key: string, params?: { count?: number }) =>
-        params?.count === undefined ? key : `${key}:${params.count}`
+      t: (key: string, params?: { count?: number; name?: string }) =>
+        params?.name !== undefined ? `${key}:${params.name}` : params?.count === undefined ? key : `${key}:${params.count}`
     })
   }
 })
@@ -199,8 +211,11 @@ const getToggleStatusButton = (wrapper: ReturnType<typeof mountBulkDeleteView>, 
 
 describe('admin UsersView', () => {
   beforeEach(() => {
+    vi.mocked(listTags).mockResolvedValue([{ id: 4, name: '元老', color: '#b45309', members: 2, rates: {} }, { id: 5, name: 'VIP', color: '#b45309', members: 1, rates: {} }])
     setActivePinia(createPinia())
     vi.useRealTimers()
+    tagRoute.query = {}
+    replaceRoute.mockClear()
     localStorage.clear()
 
     listUsers.mockReset()
@@ -588,6 +603,27 @@ describe('admin UsersView', () => {
     resolveDefinitions([{ id: 7, name: 'Team', enabled: true, type: 'text' }])
     await flushPromises()
     expect(getBatchUserAttributes).not.toHaveBeenCalled()
+  })
+
+  it('shows the linked tag membership regardless of saved filters and handles another tag on the same page', async () => {
+    localStorage.setItem('user-filter-values', JSON.stringify({ role: 'admin', status: 'disabled', tag: 9, attributes: { 12: 'extra' } }))
+    tagRoute.query = { tag: '4' }
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    expect(listUsers.mock.lastCall?.[2]).toMatchObject({ tag_id: 4, role: '', status: '', attributes: undefined })
+    tagRoute.query = { tag: '5' }
+    await flushPromises()
+    expect(listUsers.mock.lastCall?.[2].tag_id).toBe(5)
+    wrapper.unmount()
+  })
+
+  it('keeps tag membership controls out of user management', async () => {
+    tagRoute.query = {}
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    expect(wrapper.findAll('button').some(button => button.text().includes('admin.userTags.selectedTitle'))).toBe(false)
+    expect(wrapper.findAll('button').some(button => button.text().includes('admin.userTags.addSelected'))).toBe(false)
+    wrapper.unmount()
   })
 
   it('cancels bulk deletion without deleting or clearing selected users', async () => {

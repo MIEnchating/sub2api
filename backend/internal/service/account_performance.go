@@ -469,6 +469,10 @@ func (s *AccountPerformanceService) Read(ctx context.Context, ids []int64, now t
 func (s *AccountPerformanceService) Start() {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
+	if pool, ok := s.Repo.(interface{ RunPoolErrorGuards(context.Context) }); ok {
+		s.wg.Add(1)
+		go func() { defer s.wg.Done(); pool.RunPoolErrorGuards(ctx) }()
+	}
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()

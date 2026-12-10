@@ -40,8 +40,16 @@ export interface VersionInfo {
 /**
  * Get current version
  */
-export async function getVersion(): Promise<{ version: string }> {
-  const { data } = await apiClient.get<{ version: string }>('/admin/system/version')
+export interface UpdateStatus {
+  version: string
+  // Optional for older servers. Missing fields do not mean idle/false.
+  operation?: 'update' | 'rollback' | ''
+  in_progress?: boolean
+  restart_required?: boolean
+}
+
+export async function getVersion(): Promise<UpdateStatus> {
+  const { data } = await apiClient.get<UpdateStatus>('/admin/system/version')
   return data
 }
 
@@ -58,7 +66,8 @@ export async function checkUpdates(force = false): Promise<VersionInfo> {
 
 export interface UpdateResult {
   message: string
-  need_restart: boolean
+  need_restart?: boolean
+  already_up_to_date?: boolean
   source_update?: boolean
   job?: SourceUpdateJob
 }

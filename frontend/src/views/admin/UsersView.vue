@@ -22,6 +22,10 @@
               />
             </div>
 
+            <div class="w-full sm:w-44">
+              <Select v-model="filters.tag" :options="tagOptions" searchable @change="onTagFilterChanged" />
+            </div>
+
             <!-- Role Filter (visible when enabled) -->
             <div v-if="visibleFilters.has('role')" class="w-full sm:w-32">
               <Select
@@ -311,8 +315,17 @@
             </div>
           </template>
 
-          <template #cell-username="{ value }">
+          <template #cell-username="{ value, row }">
             <span class="text-sm text-gray-700 dark:text-gray-300">{{ value || '-' }}</span>
+            <div v-if="row.tags?.length" class="mt-1 flex flex-wrap gap-1">
+              <span
+                v-for="tag in row.tags"
+                :key="tag.id"
+                class="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-xs dark:border-dark-600"
+              >
+                <span class="h-2 w-2 rounded-full" :style="{ backgroundColor: tag.color }"></span>{{ tag.name }}
+              </span>
+            </div>
           </template>
 
           <template #cell-notes="{ value }">
@@ -823,8 +836,9 @@
 <script setup lang="ts">
 import BaseButton from '@/components/common/BaseButton.vue'
 import FormInput from '@/components/common/FormInput.vue'
-import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from '@/stores/app'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { useTableSelection } from '@/composables/useTableSelection'
@@ -858,6 +872,8 @@ import UserEditModal from '@/components/admin/user/UserEditModal.vue'
 import BulkEditUserModal from '@/components/admin/user/BulkEditUserModal.vue'
 import UserPlatformQuotaModal from '@/components/admin/user/UserPlatformQuotaModal.vue'
 import UserApiKeysModal from '@/components/admin/user/UserApiKeysModal.vue'
+import { listTags, type UserTagConfig } from '@/api/admin/userTags'
+import { extractApiErrorMessage } from '@/utils/apiError'
 import UserAllowedGroupsModal from '@/components/admin/user/UserAllowedGroupsModal.vue'
 import UserBalanceModal from '@/components/admin/user/UserBalanceModal.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
@@ -868,6 +884,8 @@ import GroupReplaceModal from '@/components/admin/user/GroupReplaceModal.vue'
 
 const appStore = useAppStore()
 const creditAuth = useAuthStore()
+const route = useRoute()
+const router = useRouter()
 
 // Generate dynamic attribute columns from enabled definitions
 const attributeColumns = computed<Column[]>(() =>
@@ -1158,6 +1176,7 @@ const apiKeyGroupFilterOptions = computed(() =>
 
 // Filter values (role, status, and custom attributes)
 const filters = reactive({
+  tag: null as number | null,
   role: '',
   status: '',
   group: '',  // group name for fuzzy match, '' = all
@@ -1201,12 +1220,15 @@ const loadSavedFilters = () => {
     const savedVisible = localStorage.getItem(VISIBLE_FILTERS_KEY)
     if (savedVisible) {
       const parsed = JSON.parse(savedVisible) as string[]
-      parsed.forEach(key => visibleFilters.add(key))
+      parsed.forEach(key => {
+        if (key !== 'tag') visibleFilters.add(key)
+      })
     }
     // Load filter values
     const savedValues = localStorage.getItem(FILTER_VALUES_KEY)
     if (savedValues) {
       const parsed = JSON.parse(savedValues)
+      if (typeof parsed.tag === 'number') filters.tag = parsed.tag
       if (parsed.role) filters.role = parsed.role
       if (parsed.status) filters.status = parsed.status
       if (parsed.group) filters.group = parsed.group
@@ -1227,6 +1249,7 @@ const saveFiltersToStorage = () => {
     localStorage.setItem(VISIBLE_FILTERS_KEY, JSON.stringify([...visibleFilters]))
     // Save filter values
     const values = {
+      tag: filters.tag,
       role: filters.role,
       status: filters.status,
       group: filters.group,
@@ -1348,6 +1371,60 @@ const showDeleteDialog = ref(false)
 const bulkDeleteIds = ref<number[]>([])
 const bulkDeleting = ref(false)
 const showApiKeysModal = ref(false)
+const tags = ref<UserTagConfig[]>([])
+const tagOptions = computed(() => [
+  { value: null, label: t('admin.userTags.all') },
+  ...tags.value.map(tag => ({ value: tag.id, label: tag.name }))
+])
+async function loadTags() {
+  try {
+    const items = await listTags()
+    tags.value = items
+    if (filters.tag !== null && !items.some(tag => tag.id === filters.tag)) {
+      filters.tag = null
+      onTagFilterChanged()
+    }
+  } catch (err) {
+    appStore.showError(extractApiErrorMessage(err, t('admin.userTags.failed')))
+  }
+}
+function parseTagId(raw: unknown) {
+  if (typeof raw !== 'string' || !/^[1-9]\d*$/.test(raw)) return null
+  const id = Number(raw)
+  return Number.isSafeInteger(id) ? id : null
+}
+const linkedTagId = computed(() => parseTagId(route.query.tag))
+
+// Direct links to a tag filter start independently of saved filters.
+function applyMemberLink(id: number) {
+  clearSelection()
+  searchQuery.value = ''
+  Object.assign(filters, { role: '', status: '', group: '', apiKeyGroup: null, tag: id })
+  for (const key of Object.keys(activeAttributeFilters)) delete activeAttributeFilters[Number(key)]
+  pagination.page = 1
+}
+watch(linkedTagId, id => {
+  if (id === filters.tag) return
+  if (id !== null) applyMemberLink(id)
+  else {
+    clearSelection()
+    filters.tag = null
+    pagination.page = 1
+  }
+  void loadTags()
+  void loadUsers()
+})
+function syncLinkedTag() {
+  if (route.query.tag !== undefined && linkedTagId.value !== filters.tag) {
+    void router.replace({ query: { ...route.query, tag: filters.tag ?? undefined } })
+  }
+}
+function onTagFilterChanged() {
+  clearSelection()
+  pagination.page = 1
+  syncLinkedTag()
+  applyFilter()
+}
 const showAttributesModal = ref(false)
 const showPlatformQuotaModal = ref(false)
 const editingUser = ref<AdminUser | null>(null)
@@ -1659,6 +1736,7 @@ const loadUsers = async () => {
         role: filters.role as any,
         status: filters.status as any,
         search: searchQuery.value || undefined,
+        tag_id: filters.tag ?? undefined,
         group_name: filters.group || undefined,
         api_key_group_id: filters.apiKeyGroup ?? undefined,
         attributes: Object.keys(attrFilters).length > 0 ? attrFilters : undefined,
@@ -1753,7 +1831,7 @@ const getAttributeDefinitionName = (attrId: number): string => {
   return def?.name || String(attrId)
 }
 
-// Toggle a built-in filter (role/status)
+// Toggle an optional built-in filter.
 const toggleBuiltInFilter = (key: string) => {
   if (visibleFilters.has(key)) {
     visibleFilters.delete(key)
@@ -1954,6 +2032,8 @@ const handleScroll = () => {
 
 onMounted(() => {
   loadSavedFilters()
+  if (linkedTagId.value !== null) applyMemberLink(linkedTagId.value)
+  void loadTags()
   loadSavedColumns()
   void loadUsers()
   void loadAttributeDefinitions()

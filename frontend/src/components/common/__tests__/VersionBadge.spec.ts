@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { reactive } from 'vue'
+import { createPinia } from 'pinia'
 import VersionBadge from '../VersionBadge.vue'
-import { getSourceUpdateStatus, performUpdate, type ReleaseInfo, type UpstreamVersionInfo } from '@/api/admin/system'
+import { getSourceUpdateStatus, getVersion, performUpdate, type ReleaseInfo, type UpstreamVersionInfo } from '@/api/admin/system'
 
 vi.mock('@/api/admin/system', () => ({
+  getVersion: vi.fn(),
   performUpdate: vi.fn(),
   getSourceUpdateStatus: vi.fn(),
   restartService: vi.fn(),
@@ -39,7 +41,7 @@ const jobKey = 'sub2api-source-update-job'
 let wrapper: ReturnType<typeof mount>
 
 async function openMenu() {
-  wrapper = mount(VersionBadge, { global: { stubs: { Icon: true, Transition: true } } })
+  wrapper = mount(VersionBadge, { global: { plugins: [createPinia()], stubs: { Icon: true, Transition: true } } })
   await wrapper.get('button').trigger('click')
   await flushPromises()
 }
@@ -48,6 +50,8 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.resetAllMocks()
   localStorage.clear()
+  sessionStorage.clear()
+  vi.mocked(getVersion).mockResolvedValue({ version: '0.2.17-custom.12', in_progress: false, restart_required: false })
   Object.assign(store, { hasUpdate: true, sourceUpdateEnabled: true, hostUpdateManaged: true, buildType: 'release', versionLoaded: true, versionLoading: false, versionWarning: '', releaseInfo: null, upstreamVersions: [] })
   vi.mocked(getSourceUpdateStatus).mockResolvedValue({ job_id: 'job-1', status: 'running', stage: 'pulling' })
   vi.mocked(performUpdate).mockResolvedValue({ message: 'queued', source_update: true, need_restart: false, job: { job_id: 'job-1', status: 'queued' } })

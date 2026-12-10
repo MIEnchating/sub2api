@@ -79,7 +79,7 @@ func TestListDueUpstreamBillingRateLimitedProbeAccountsIgnoresOptionalProbeSwitc
 	t.Cleanup(func() { _ = db.Close() })
 	now := time.Now().UTC()
 	var query string
-	mock.ExpectQuery("WITH candidates AS").WithArgs(now, 10).WillReturnRows(sqlmock.NewRows([]string{"id"}))
+	mock.ExpectQuery("WITH candidates AS").WithArgs(now, 10, service.UpstreamBalanceExhaustedError).WillReturnRows(sqlmock.NewRows([]string{"id"}))
 	repo := newAccountRepositoryWithSQL(nil, captureQuerySQL{db: db, captured: &query}, nil)
 	accounts, err := repo.ListDueUpstreamBillingRateLimitedProbeAccounts(context.Background(), now, 10)
 	require.NoError(t, err)
@@ -88,6 +88,8 @@ func TestListDueUpstreamBillingRateLimitedProbeAccountsIgnoresOptionalProbeSwitc
 	require.Contains(t, query, "jsonb_typeof")
 	require.NotContains(t, query, "upstream_billing_probe_enabled")
 	require.Contains(t, query, "LIMIT $2")
+	require.Contains(t, query, "status = 'error' AND type = 'apikey' AND schedulable = TRUE")
+	require.Contains(t, query, "error_message = $3")
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 

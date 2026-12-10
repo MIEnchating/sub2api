@@ -627,6 +627,12 @@ const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true, requiresAdmin: true, titleKey: 'mediaGeneration.title', descriptionKey: 'mediaGeneration.description' }
   },
   {
+    path: '/admin/user-tags',
+    name: 'AdminUserTags',
+    component: () => import('@/views/admin/UserTagsView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'User Tags', titleKey: 'admin.userTags.title' }
+  },
+  {
     path: '/admin/groups',
     name: 'AdminGroups',
     component: () => import('@/views/admin/GroupsView.vue'),

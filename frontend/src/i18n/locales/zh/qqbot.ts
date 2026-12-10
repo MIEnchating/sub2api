@@ -381,6 +381,7 @@ export default { qqbot: {
   },
   "groupPolicyHelp": "默认跟随全局设置，可对单个群关闭功能或限制次数。自动接话计入群聊天额度。",
   "groupLabel": "群昵称 / 备注",
+  "disable_pet": "允许群宠互动",
   "disable_chat": "允许 AI 聊天",
   "disable_images": "保存附图供引用",
   "disable_activities": "允许活动奖励",

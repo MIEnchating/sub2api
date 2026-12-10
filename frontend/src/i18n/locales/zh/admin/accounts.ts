@@ -1534,6 +1534,11 @@ modelMappingConflict: '该模型已配置映射 {from} → {to}，请在模型�
 modelCount: '{count} 个模型',
 poolMode: '池模式',
 poolModeHint: '上游为账号池时启用，错误不标记本地账号状态',
+      poolErrorGuard: {
+        title: '错误率阈值', threshold_percent: '达到错误率（%）', window_minutes: '统计窗口（分钟）', min_samples: '最小样本数',
+        hint: '达到阈值且样本足够时，自动将此账号标记为异常，停止所有分组的新调度。合并同站节点的上游 HTTP 调用结果；包含可识别的流内错误，排除客户取消和明确的参数错误。保留在途请求，不重发透传请求；清除异常后重新统计。原生 WebSocket 不计入。',
+        invalid: '错误率须为 0.01–100（最多两位小数），窗口为 1–60 分钟，最小样本数为 2–10000 的整数。'
+      },
 poolModeInfo:
         '启用后，上游错误不会标记本地账号限流或错误，适用于上游指向另一个 sub2api 实例的场景。',
 poolModeRetryCount: '同账号重试次数',
@@ -1768,6 +1773,9 @@ failed: '重置请求失败'
 }
 },
 autoResetCredit: {
+condition5h: '按 5 小时窗口触发',
+condition7d: '按 7 天窗口触发',
+conditionRequired: '请至少选择一个自动使用重置卡的触发条件。',
 title: '自动使用重置卡',
 hint: '仅在实际用量达到阈值时使用最早到期的可用卡；默认关闭。无卡或失败时账号保持暂停。',
 threshold5h: '5h 自动用卡阈值(%)',

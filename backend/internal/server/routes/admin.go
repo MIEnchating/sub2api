@@ -407,6 +407,14 @@ func registerDashboardRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 }
 
 func registerUserManagementRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
+	tags := admin.Group("/user-tags")
+	tags.GET("", h.Admin.UserTag.List)
+	tags.POST("", h.Admin.UserTag.Save)
+	tags.PUT("/:id", h.Admin.UserTag.Save)
+	tags.DELETE("/:id", h.Admin.UserTag.Delete)
+	tags.POST("/:id/members", h.Admin.UserTag.Members)
+	tags.PUT("/:id/groups/:group", h.Admin.UserTag.Rate)
+	tags.DELETE("/:id/groups/:group", h.Admin.UserTag.Rate)
 	users := admin.Group("/users")
 	{
 		users.GET("", h.Admin.User.List)

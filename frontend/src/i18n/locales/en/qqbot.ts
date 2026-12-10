@@ -381,6 +381,7 @@ export default { qqbot: {
   },
   "groupPolicyHelp": "Groups follow global settings by default. Disable features or set lower quotas for individual groups. Automatic replies count toward group chat quotas.",
   "groupLabel": "Group nickname / label",
+  "disable_pet": "Allow group pet interactions",
   "disable_chat": "Allow AI chat",
   "disable_images": "Keep images for replies",
   "disable_activities": "Allow activity rewards",

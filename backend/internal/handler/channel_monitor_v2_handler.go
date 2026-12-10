@@ -149,6 +149,7 @@ func (h *ChannelMonitorV2Handler) matrix(c *gin.Context, admin bool) {
 	}
 	filter.IncludeRecentRequests = c.Query("include_recent_requests") == "true"
 	filter.IncludeRecentSamples = parseBoolQuery(c.Query("recent_samples"))
+	filter.GroupOutcomesOnly = groupBy == service.ChannelMonitorV2GroupByPlatformGroup && c.Query("group_outcomes_only") == "true"
 	result, err := h.service.Matrix(c.Request.Context(), filter, groupBy, admin)
 	if err != nil {
 		response.ErrorFrom(c, err)

@@ -47,7 +47,7 @@ const model = defineModel<QQGroupPolicy[]>({ required: true })
 const props = defineProps<{ groups: string[]; names?: Record<string, string>; config: QQBotConfig }>()
 const { groupName } = useQQIdentityLabels()
 const { t } = useI18n()
-const switches = ['disable_chat', 'disable_activities', 'disable_notifications', 'disable_autonomous', 'disable_moderation'] as const
+const switches = ['disable_chat', 'disable_pet', 'disable_activities', 'disable_notifications', 'disable_autonomous', 'disable_moderation'] as const
 const quotas = ['chat_daily_limit'] as const
 type QuotaKey = (typeof quotas)[number]
 function globalLimit(_key: QuotaKey) { return props.config.total_daily_chat_limit }
@@ -109,5 +109,5 @@ function notifications(group: string) {
 function policy(group: string): QQGroupPolicy { return model.value.find(p => p.group_id === group) || defaultGroupPolicy(group) }
 function update(group: string, patch: Partial<QQGroupPolicy>) { const next = { ...policy(group), ...patch }; model.value = [...model.value.filter(p => p.group_id !== group), next] }
 function hasOverrides(group: string) { const p = policy(group); return switches.some(key => p[key]) || quotas.some(key => p[key] != null) }
-function restore(group: string) { update(group, { disable_chat: false, disable_images: false, disable_activities: false, disable_notifications: false, disable_autonomous: false, disable_moderation: false, chat_daily_limit: null }) }
+function restore(group: string) { update(group, { disable_chat: false, disable_images: false, disable_pet: false, disable_activities: false, disable_notifications: false, disable_autonomous: false, disable_moderation: false, chat_daily_limit: null }) }
 </script>
