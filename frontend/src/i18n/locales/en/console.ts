@@ -2,6 +2,11 @@ import ovhIPv6 from './ovhIPv6'
 import gptDirect from './gptDirect'
 import invoice from './invoice'
 import batchImage from './batchImage'
+import subsiteAdmin from './subsiteAdmin'
+import companySites from './companySites'
+import teams from './teams'
+import loadBalancer from './loadBalancer'
+import videoTasks from './videoTasks'
 import connectHub from './connectHub'
 import billing from './billing'
 import coupon from './coupon'
@@ -60,6 +65,10 @@ export default {
   ovhIPv6,
   gptDirect,
   invoice,
+ subsiteAdmin,companySites,
+ teams,
+  loadBalancer,
+  videoTasks,
   connectHub,
   billing,
   errorInsights,

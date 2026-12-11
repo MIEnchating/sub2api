@@ -960,3 +960,7 @@ Copyright (c) 2026 Wesley Liddick
 **If you find this project useful, please give it a star!**
 
 </div>
+
+### Additional collaboration and operations
+
+Updates from ranxi2001 include [team wallets and white-label subsites](docs/team-and-subsites.md), [Gemini upstream protocol selection](docs/gemini-upstream-protocols.md), owner-scoped video task history and secure playback, and a [load balancer control panel with drain and rolling recovery](docs/load-balancer.md). Subsites record settlement in the main site; settlement does not automatically transfer money. External load balancers must use `/readyz`. Team keys use the existing non-image usage settlement; native image tasks continue to use personal keys.

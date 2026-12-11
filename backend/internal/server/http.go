@@ -127,7 +127,7 @@ func ProvideRouter(
 	}
 	lifecycle.onDrain = append(lifecycle.onDrain, settingService.IPRisk.Stop)
 	manager.Start(func(ctx context.Context) error {
-		if lifecycle.isDraining() {
+		if lifecycle.isUnavailable() {
 			return fmt.Errorf("draining")
 		}
 		return lifecycle.checkWithinBudget(ctx)
@@ -164,7 +164,7 @@ func configureTrustedProxies(r *gin.Engine, cfg config.ServerConfig) {
 // ProvideHTTPServer 提供 HTTP 服务器
 func ProvideHTTPServer(cfg *config.Config, router *gin.Engine, lifecycle *Lifecycle) *http.Server {
 	// Normalize gateway paths before Gin routing while preserving the registered middleware chain.
-	httpHandler := middleware2.GatewayPathAlias(router)
+	httpHandler := middleware2.GatewayPathAliasWithHandler(router, lifecycle.Wrap(router))
 	server := &http.Server{
 		Addr:           cfg.Server.Address(),
 		Handler:        httpHandler,
@@ -214,7 +214,7 @@ func ProvideHTTPServer(cfg *config.Config, router *gin.Engine, lifecycle *Lifecy
 
 	httpHandler = pkghttputil.WithBodyReadTimeout(httpHandler, time.Duration(cfg.Gateway.RequestBodyReadTimeoutSeconds)*time.Second)
 	httpHandler = pkghttputil.WithWriteTimeout(httpHandler, time.Duration(cfg.Gateway.DownstreamWriteTimeoutSeconds)*time.Second)
-	server.Handler = lifecycle.Wrap(httpHandler)
+	server.Handler = httpHandler
 	return server
 }
 

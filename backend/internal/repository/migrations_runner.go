@@ -115,7 +115,15 @@ type renamedMigration struct {
 	checksum          string
 }
 
+// 441 retains all core team DDL from 416; its only omitted statements add
+// fork image-money columns. An exact historical 416 journal already includes
+// the core schema, so it satisfies 441 without re-running non-idempotent DDL.
+// Historical image tables and frozen balances are never dropped or rewritten.
 var renamedMigrations = map[string]renamedMigration{
+	"438_video_task_history.sql":                            {previousName: "413_video_task_history.sql", fileChecksum: "cabb04ca6805e74512548938ea544fb603f7bbe2573673dda19b0bb45719c06b", checksum: "6901b906ccb2f035003501b6abff4f8e4c8d2a5ad0e49ae14ba2625eef47dd2e", equivalent: true},
+	"439_video_task_observations.sql":                       {previousName: "414_video_task_observations.sql", fileChecksum: "6651383a85477682b31c0ea329108b0f073d8630d1fd9fb37438f7b2a04400ad", checksum: "3062f2f4bf53df955e93a2dbc0491c48c044164fd754ea17d484c90379e1531a", equivalent: true},
+	"440_white_label_subsites.sql":                          {previousName: "415_white_label_subsites.sql", fileChecksum: "c8634dd12c84a12f2d8540f425d2a11361ebb97616b38d96e3da8bf3af507fa7", checksum: "48e7294cd10620c79795e7d4aa46b240135a08b046f4081033fc7df9a3d42cbf", equivalent: true},
+	"441_company_teams.sql":                                 {previousName: "416_company_teams.sql", fileChecksum: "eaf8319a2ad7feee897238235cd68a301c87ad0dc69bd5b4949a53e460f7683a", checksum: "e5ca4b82c258a70ea6555b3f950075a1e9228481fbb06ebdad9acac5079ad522", equivalent: true},
 	"436_usage_group_price.sql":                             {previousName: "386_usage_group_price.sql", fileChecksum: "b64c744027ce63d664195701261098b5511c46ccfbda9c24893c91f6f53143b6", checksum: "beb4c39d2c4eb2dfe2bde10925989f494cf1e749f3750b4fa560b21121276b0f", equivalent: false},
 	"435_user_tags.sql":                                     {previousName: "385_user_tags.sql", fileChecksum: "8cc19f85df9dcf05bfbfd9ebd9d6e68c2f48fc83ea6eaedac4f137e486534054", checksum: "e12e0b47a6d0c413b78f558ab1f61bc1a22b52f0700e65acdc57e7d3175db997", equivalent: true},
 	"433_agent_group_reseller.sql":                          {previousName: "412_agent_group_reseller.sql", fileChecksum: "9f14ff291c2f85d7c06e12b73e303eb4e68675387e418900274b08b71cbd682a", checksum: "e12fc304bf04724b76d496ed91b3f1492f5d6d13b8e258095b80289b4a066d30", equivalent: true},

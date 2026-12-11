@@ -353,7 +353,7 @@ func TestCompositePoolChatCompletionsDelegationFailoverSwitchesAccount(t *testin
 	require.EqualValues(t, 42602, logs[0].AccountID)
 }
 
-// B2 端点委派分发谓词与结果适配器（图片计费字段）的纯函数契约。
+// B2 端点委派分发谓词与结果适配器的纯函数契约。
 func TestCompositePoolTextEndpointDelegationPredicates(t *testing.T) {
 	// Responses 入站：纯 OpenAI 族与原生 Responses 账号 → 委派。
 	require.True(t, compositePoolAccountDelegatesResponsesToOpenAI(poolKimiAccount(1, 1, 0)))
@@ -382,9 +382,10 @@ func TestCompositePoolTextEndpointDelegationPredicates(t *testing.T) {
 	require.False(t, compositePoolAccountDelegatesChatCompletionsToOpenAI(&service.Account{Platform: service.PlatformAntigravity}))
 	require.False(t, compositePoolAccountDelegatesChatCompletionsToOpenAI(nil))
 
-	// 结果适配：图片/搜索计费字段逐字段映射，nil 安全。
+	// 搜索与原生 token 遥测保留；不接入 fork 图片数量/尺寸计费。
 	require.Nil(t, adaptOpenAIForwardResultToForwardResult(nil))
 	adapted := adaptOpenAIForwardResultToForwardResult(&service.OpenAIForwardResult{
+		Usage:              service.OpenAIUsage{InputTokens: 11, OutputTokens: 7, ImageOutputTokens: 5},
 		ImageCount:         2,
 		ImageSize:          "2K",
 		ImageInputSize:     "1K",
@@ -394,13 +395,16 @@ func TestCompositePoolTextEndpointDelegationPredicates(t *testing.T) {
 		ImageSizeBreakdown: map[string]int{"2K": 2},
 		SearchCount:        3,
 	})
-	require.Equal(t, 2, adapted.ImageCount)
-	require.Equal(t, "2K", adapted.ImageSize)
-	require.Equal(t, "1K", adapted.ImageInputSize)
-	require.Equal(t, "2K", adapted.ImageOutputSize)
-	require.Equal(t, []string{"2K", "2K"}, adapted.ImageOutputSizes)
-	require.Equal(t, "response", adapted.ImageSizeSource)
-	require.Equal(t, map[string]int{"2K": 2}, adapted.ImageSizeBreakdown)
+	require.Zero(t, adapted.ImageCount)
+	require.Empty(t, adapted.ImageSize)
+	require.Empty(t, adapted.ImageInputSize)
+	require.Empty(t, adapted.ImageOutputSize)
+	require.Empty(t, adapted.ImageOutputSizes)
+	require.Empty(t, adapted.ImageSizeSource)
+	require.Empty(t, adapted.ImageSizeBreakdown)
+	require.Equal(t, 11, adapted.Usage.InputTokens)
+	require.Equal(t, 7, adapted.Usage.OutputTokens)
+	require.Equal(t, 5, adapted.Usage.ImageOutputTokens)
 	require.Equal(t, 3, adapted.SearchCount)
 }
 

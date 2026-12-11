@@ -134,11 +134,20 @@ func insertUsageBillingQuote(ctx context.Context, tx *sql.Tx, cmd *service.Usage
 	// Quota-only, subscription and legacy quotes carry no wallet-debit evidence.
 	var payer, debit any
 	if cmd.BalanceCost > 0 {
-		payer, debit = cmd.UserID, cmd.BalanceCost
+		debit = cmd.BalanceCost
+		if cmd.TeamID == nil {
+			payer = cmd.UserID
+		}
+	}
+	if cmd.TeamID != nil && cmd.BalanceCost > 0 {
+		_, err := tx.ExecContext(ctx, `INSERT INTO usage_billing_quotes
+ (request_id,api_key_id,request_fingerprint,quoted_actual_cost,canonical_actual_cost,quote_encoding_version,debited_team_id,wallet_debit)
+ VALUES($1,$2,$3,$4::numeric,$5,1,$6,$7)`, cmd.RequestID, cmd.APIKeyID, cmd.RequestFingerprint, quoted, canonical, *cmd.TeamID, debit)
+		return err
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO usage_billing_quotes
-		(request_id,api_key_id,request_fingerprint,quoted_actual_cost,canonical_actual_cost,quote_encoding_version,debited_user_id,wallet_debit)
-		VALUES($1,$2,$3,$4::numeric,$5,1,$6,$7)`, cmd.RequestID, cmd.APIKeyID, cmd.RequestFingerprint, quoted, canonical, payer, debit)
+ (request_id,api_key_id,request_fingerprint,quoted_actual_cost,canonical_actual_cost,quote_encoding_version,debited_user_id,wallet_debit)
+ VALUES($1,$2,$3,$4::numeric,$5,1,$6,$7)`, cmd.RequestID, cmd.APIKeyID, cmd.RequestFingerprint, quoted, canonical, payer, debit)
 	return err
 }
 
@@ -258,7 +267,11 @@ func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, t
 		}
 	}
 
-	if cmd.BalanceCost > 0 {
+	if cmd.TeamID != nil {
+		if err := applyTeamBilling(ctx, tx, cmd, result); err != nil {
+			return err
+		}
+	} else if cmd.BalanceCost > 0 {
 		newBalance, sufficient, err := deductUsageBillingBalance(ctx, tx, cmd.UserID, cmd.BalanceCost)
 		if err != nil {
 			return err
@@ -295,6 +308,17 @@ func (r *usageBillingRepository) applyUsageBillingEffects(ctx context.Context, t
 			return err
 		}
 		result.PlatformQuotaApplied = true
+	}
+	if cmd.FundingLeaseID != "" {
+		if cmd.TeamID != nil {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM team_request_leases WHERE id=$1 AND team_id=$2 AND user_id=$3 AND api_key_id=$4", cmd.FundingLeaseID, *cmd.TeamID, cmd.UserID, cmd.APIKeyID); err != nil {
+				return err
+			}
+		} else {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM personal_transfer_leases WHERE id=$1 AND user_id=$2", cmd.FundingLeaseID, cmd.UserID); err != nil {
+				return err
+			}
+		}
 	}
 
 	return nil

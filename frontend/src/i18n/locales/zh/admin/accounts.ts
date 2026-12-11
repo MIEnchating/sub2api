@@ -377,6 +377,8 @@ batchLimit: '每次最多探测 20 个账号',
 batchCompleted: '已完成 {count} 个账号的上游探测',
 batchPartial: '上游探测部分完成：成功 {success} 个，失败 {failed} 个',
 newAPI: {
+chooseAuthorization: "选择已配置用户，或在下方填写新授权",
+savedAuthorization: "复用同站点已保存的授权",
 upstreamVerificationFailed: "无法完成上游查询。请检查站点是否可访问、用户 ID 和访问令牌是否有效，以及令牌是否允许查询钱包和完整令牌列表。",
 keyNotOwned: "该账号的 API Key 未出现在此用户的令牌列表中。",
 tokenSelectionNotMatched: "所选令牌与该账号的 API Key 不匹配，请重新选择。",
@@ -2197,6 +2199,8 @@ failedToValidateRT: '验证 Refresh Token 失败'
 }
 },
 gemini: {
+upstreamProtocol: { title: '上游协议', hint: '保留 Gemini 平台归属，按上游实际接口转换请求和响应。非原生协议不支持显式缓存、Google 托管工具和生成音视频。', adaptiveHint: '仅填写上游实际支持的协议地址。优先匹配入站协议，否则依次使用 Chat Completions、Responses、Messages、Gemini。留空表示不支持；countTokens 在转换路径上为本地估算。' },
+
 helpButton: '使用帮助',
 helpDialog: {
 title: 'Gemini 使用指南',

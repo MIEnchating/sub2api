@@ -1778,7 +1778,8 @@
         </div>
         <MatureProviderImport v-if="providerImportMode && !authStore.isObserver" :platform="form.platform" @select="providerSelection = $event" />
         <template v-if="!providerImportMode">
-        <div v-if="!isMultiProtocolPlatform || apiProtocol !== 'adaptive'">
+        <GeminiUpstreamProtocolSettings v-if="form.platform === 'gemini'" v-model="geminiUpstreamProtocol" v-model:urls="geminiUpstreamURLs" :user-id="authStore.user?.id" />
+        <div v-if="(!isMultiProtocolPlatform || apiProtocol !== 'adaptive') && !(form.platform === 'gemini' && geminiUpstreamProtocol === 'adaptive')">
           <label class="input-label">{{ t('admin.accounts.baseUrl') }}</label>
           <FormInput
             v-model="apiKeyBaseUrl"
@@ -1801,7 +1802,7 @@
             @select="onCnPresetSelect"
           />
         </div>
-        <div v-else>
+        <div v-else-if="form.platform !== 'gemini'">
           <label class="input-label">{{ t('admin.accounts.cnProviders.apiProtocol.endpoints') }}</label>
           <div class="mt-2 space-y-3">
             <div v-for="item in cnAdaptiveProtocolOptions" :key="item.value">
@@ -2098,7 +2099,7 @@
 
         <!-- Gemini 显式缓存上游开关：仅自定义地址的 Gemini API Key 账号 -->
         <div
-          v-if="form.platform === 'gemini' && !isOfficialGeminiBaseUrl(apiKeyBaseUrl)"
+          v-if="form.platform === 'gemini' && geminiUpstreamProtocol === 'gemini' && !isOfficialGeminiBaseUrl(apiKeyBaseUrl)"
           class="border-t border-gray-200 pt-4 dark:border-dark-600"
           data-testid="explicit-cache-upstream-section"
         >
@@ -4424,6 +4425,9 @@ import FormTextarea from '@/components/common/FormTextarea.vue'
 import FormSelect from '@/components/common/FormSelect.vue'
 import ExcelBPSSettings from './ExcelBPSSettings.vue'
 import { validBPSRecoveryInterval, hasValidExcelBPS403Target, readExcelBPSConfig, writeExcelBPSConfig } from '@/utils/excelBps'
+import GeminiUpstreamProtocolSettings from './GeminiUpstreamProtocolSettings.vue'
+import { applyGeminiUpstreamProtocol, emptyGeminiProtocolURLs, type GeminiUpstreamProtocol } from '@/utils/geminiUpstreamProtocol'
+
 import NativeCNPlatformsNotice from '@/components/common/NativeCNPlatformsNotice.vue'
 import QwenPlatformNotice from '@/components/common/QwenPlatformNotice.vue'
 import QwenCacheSettings from './QwenCacheSettings.vue'
@@ -4829,6 +4833,8 @@ const autoBPSAvailable = computed(() => globalBpsEnabled.value && form.platform 
 const submitting = ref(false)
 const accountCategory = ref<'oauth-based' | 'apikey' | 'bedrock' | 'service_account'>('oauth-based') // UI selection for account category
 const addMethod = ref<AddMethod>('oauth') // For oauth-based: 'oauth' or 'setup-token'
+const geminiUpstreamProtocol = ref<GeminiUpstreamProtocol>('gemini')
+const geminiUpstreamURLs = ref(emptyGeminiProtocolURLs())
 const apiKeyBaseUrl = ref('https://api.anthropic.com')
 const providerImportMode = ref(false), providerSelection = ref<ProviderSelection | null>(null)
 const apiKeyValue = ref('')
@@ -6405,6 +6411,8 @@ const resetForm = () => {
   poolModeEnabled.value = false
   poolModeRetryCount.value = DEFAULT_POOL_MODE_RETRY_COUNT
   poolModeRetryStatusCodesInput.value = ''
+  geminiUpstreamProtocol.value = 'gemini'
+  geminiUpstreamURLs.value = emptyGeminiProtocolURLs()
   explicitCacheUpstreamEnabled.value = false
   explicitCacheUpstreamMaxTTL.value = ''
   customErrorCodesEnabled.value = false
@@ -7089,6 +7097,7 @@ const handleSubmit = async () => {
     form.platform === 'gemini' && !isOfficialGeminiBaseUrl(apiKeyBaseUrl.value) && explicitCacheUpstreamEnabled.value,
     explicitCacheUpstreamMaxTTL.value
   )
+  if (form.platform === 'gemini') applyGeminiUpstreamProtocol(credentials, geminiUpstreamProtocol.value, geminiUpstreamURLs.value, apiKeyBaseUrl.value)
 
   // Add custom error codes if enabled
   if (customErrorCodesEnabled.value) {

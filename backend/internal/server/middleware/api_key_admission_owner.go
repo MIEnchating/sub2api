@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
@@ -16,6 +17,37 @@ import (
 )
 
 func nextWithAPIKeyAdmissionOwner(c *gin.Context, apiKeyService *service.APIKeyService, credential string, trustedClientIP string, key *service.APIKey, googleStyle bool) {
+	if apiKeyService != nil && key != nil && (c.Request.Method != "GET" && c.Request.Method != "HEAD" || isResponsesWebSocketRoute(c)) {
+		ctx, done, err := apiKeyService.BeginTeamRequest(c.Request.Context(), key)
+		if err != nil {
+			status, reason, message := infraerrors.Code(err), infraerrors.Reason(err), infraerrors.Message(err)
+			if status >= 500 || status == 0 {
+				status, reason, message = http.StatusServiceUnavailable, "TEAM_ADMISSION_UNAVAILABLE", "Could not confirm request funding"
+			}
+			AbortWithError(c, status, reason, message)
+			return
+		}
+		defer done()
+		if isResponsesWebSocketRoute(c) {
+			service.TeamRequestFromContext(ctx).RetainForConnection()
+		}
+		// An accepted background business task outlives the HTTP response. Keep
+		// its existing funding fence with the generic task lifetime, so a personal
+		// wallet cannot be transferred away before that task has settled.
+		fundingCtx := ctx
+		ctx = WithBusinessTaskRetainer(ctx, func() func() {
+			businessDone := RetainBusinessTask(fundingCtx)
+			fundingDone := service.TeamRequestFromContext(fundingCtx).Acquire()
+			return func() { businessDone(); fundingDone() }
+		})
+		c.Request = c.Request.WithContext(ctx)
+	}
+	// Queued image settlement keeps the native personal-wallet contract. Reject
+	// team funding here, before any image task or hold can be persisted.
+	if key != nil && key.TeamID != nil && strings.Contains(c.Request.URL.Path, "/images/") {
+		AbortWithError(c, http.StatusForbidden, "TEAM_MEDIA_UNSUPPORTED", "Use a personal API key for image generation")
+		return
+	}
 	var lookup func(context.Context, string) (*service.APIKey, error)
 	if apiKeyService != nil {
 		lookup = apiKeyService.GetByKey

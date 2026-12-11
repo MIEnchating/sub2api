@@ -174,6 +174,7 @@ func ProvideOpenAIGatewayHandler(
 	cfg *config.Config,
 	coordinator *securityaudit.Coordinator,
 	compositeResolver *service.CompositeRouteResolver,
+	videoTasks service.VideoTaskRepository,
 ) *OpenAIGatewayHandler {
 	gatewayService.SetPluginManager(pluginManager)
 	h := NewOpenAIGatewayHandler(gatewayService, concurrencyService, billingCacheService, apiKeyService,
@@ -182,6 +183,7 @@ func ProvideOpenAIGatewayHandler(
 	h.wsSubscriptionLookup = subscriptionService
 	h.securityAuditCoordinator = coordinator
 	h.grokMediaEligibilityProber = grokQuotaService
+	h.videoTasks = videoTasks
 	return h
 }
 
@@ -238,6 +240,7 @@ func ProvideHandlers(
 	apiKeyHandler *APIKeyHandler,
 	usageHandler *UsageHandler,
 	usageRecordsHandler *UsageRecordsHandler,
+	videoTaskHandler *VideoTaskHandler,
 	redeemHandler *RedeemHandler,
 	subscriptionHandler *SubscriptionHandler,
 	announcementHandler *AnnouncementHandler,
@@ -260,6 +263,8 @@ func ProvideHandlers(
 	batchImageHandler *BatchImageHandler,
 	keyPouchImportHandler *KeyPouchImportHandler,
 
+	teamHandler *TeamHandler,
+	subsiteHandler *SubsiteHandler,
 	_ *service.IdempotencyCoordinator,
 	_ *service.IdempotencyCleanupService,
 	_ *service.OpenAIQuotaAutoResetService,
@@ -275,6 +280,7 @@ func ProvideHandlers(
 		APIKey:           apiKeyHandler,
 		Usage:            usageHandler,
 		UsageRecords:     usageRecordsHandler,
+		VideoTask:        videoTaskHandler,
 		Redeem:           redeemHandler,
 		Subscription:     subscriptionHandler,
 		Announcement:     announcementHandler,
@@ -295,6 +301,8 @@ func ProvideHandlers(
 		ModelPlaza:       modelPlazaHandler,
 		BatchImage:       batchImageHandler,
 		AsyncImage:       asyncImageHandler,
+		Team:             teamHandler,
+		Subsite:          subsiteHandler,
 	}
 }
 
@@ -319,6 +327,8 @@ func ProvideUserHandler(
 // ProviderSet is the Wire provider set for all handlers
 var ProviderSet = wire.NewSet(
 	NewKeyPouchImportHandler,
+	NewTeamHandler,
+	NewSubsiteHandler,
 	NewQQBotHandler,
 	// Top-level handlers
 	NewLotteryHandler,
@@ -328,6 +338,7 @@ var ProviderSet = wire.NewSet(
 	NewAPIKeyHandler,
 	NewUsageHandler,
 	NewGPTDirectHandler,
+	ProvideVideoTaskHandler,
 	ratelimit.NewRateLimiter,
 	NewUsageRecordsHandler,
 	NewRedeemHandler,

@@ -48,6 +48,7 @@ type OpenAIGatewayHandler struct {
 	billingCacheService        *service.BillingCacheService
 	apiKeyService              *service.APIKeyService
 	wsSubscriptionLookup       openAIWSTurnSubscriptionLookup
+	videoTasks                 service.VideoTaskRepository
 	usageRecordWorkerPool      *service.UsageRecordWorkerPool
 	errorPassthroughService    *service.ErrorPassthroughService
 	contentModerationService   *service.ContentModerationService
@@ -608,7 +609,7 @@ func usageRecordContext(parent context.Context, base context.Context) context.Co
 		base = service.WithUsageHTTPStatus(base, *status)
 	}
 	base = service.CopyAPIKeyFallbackSubscription(parent, base)
-	return requesttiming.With(base, requesttiming.From(parent))
+	return service.CopyTeamRequestContext(parent, requesttiming.With(base, requesttiming.From(parent)))
 }
 
 // wrapUsageRecordTaskContext 包装计费任务：复制请求级 context 值，并接管请求的在途余额预留引用。
@@ -620,7 +621,9 @@ func wrapUsageRecordTaskContext(parent context.Context, task service.UsageRecord
 	}
 	done := func() {}
 	if parent != nil {
-		done = service.InflightReservationFromContext(parent).Acquire()
+		inflightDone := service.InflightReservationFromContext(parent).Acquire()
+		teamDone := service.TeamRequestFromContext(parent).Acquire()
+		done = func() { inflightDone(); teamDone() }
 	}
 	// Capture the effective API-key/group at submission time. Fallback routing
 	// mutates the request-local API key in place, and a later WS turn or request
@@ -632,7 +635,7 @@ func wrapUsageRecordTaskContext(parent context.Context, task service.UsageRecord
 	return func(ctx context.Context) {
 		defer done()
 		task(usageRecordContext(requestContext, ctx))
-	}, done
+	}, func() { service.TeamRequestFromContext(requestContext).Hold(); done() }
 }
 
 func openAICompatibleRequestPlatform(ctx context.Context, apiKey *service.APIKey) string {

@@ -415,6 +415,9 @@ type PublicSettings struct {
 	OpenAICodexTicketEnabled            bool `json:"openai_codex_ticket_enabled"`
 	ExcelBPSEnabled                     bool `json:"excel_bps_enabled"`
 	GPTDirectEnabled                    bool
+	TeamsEnabled                        bool
+	SubsitesEnabled                     bool
+	SubsiteID                           *int64
 	RegistrationEnabled                 bool
 	EmailVerifyEnabled                  bool
 	ForceEmailOnThirdPartySignup        bool

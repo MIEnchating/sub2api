@@ -584,6 +584,8 @@ batchLimit: 'A batch can probe at most 20 accounts',
 batchCompleted: 'Probed {count} account(s)',
 batchPartial: 'Probe partially completed: {success} succeeded, {failed} failed',
 newAPI: {
+chooseAuthorization: "Select a configured user, or enter new credentials below",
+savedAuthorization: "Reuse saved authorization for this site",
 upstreamVerificationFailed: "The upstream query could not be completed. Check site connectivity, the user ID, and the access token, including permission to read the wallet and complete token inventory.",
 keyNotOwned: "This account API key was not found in this user token inventory.",
 tokenSelectionNotMatched: "The selected token does not match this account API key. Choose another token.",
@@ -2099,6 +2101,8 @@ failedToValidateRT: 'Failed to validate Refresh Token'
 }
 },
 gemini: {
+upstreamProtocol: { title: 'Upstream protocol', hint: 'Keep the Gemini platform while translating requests and responses for your upstream. Bridged protocols do not support explicit caching, Google-hosted tools or generated media.', adaptiveHint: 'Enter only supported protocol URLs. Prefer the inbound protocol, then Chat Completions, Responses, Messages and Gemini. A blank URL disables that protocol. Bridged countTokens is a local estimate.' },
+
 helpButton: 'Help',
 helpDialog: {
 title: 'Gemini Usage Guide',

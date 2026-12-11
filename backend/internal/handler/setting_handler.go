@@ -44,9 +44,10 @@ func (h *SettingHandler) GetPublicSettings(c *gin.Context) {
 	}
 
 	response.Success(c, dto.PublicSettings{
-		OpenAICodexTicketEnabled:            settings.OpenAICodexTicketEnabled,
-		ExcelBPSEnabled:                     settings.ExcelBPSEnabled,
-		GPTDirectEnabled:                    settings.GPTDirectEnabled,
+		OpenAICodexTicketEnabled: settings.OpenAICodexTicketEnabled,
+		ExcelBPSEnabled:          settings.ExcelBPSEnabled,
+		GPTDirectEnabled:         settings.GPTDirectEnabled,
+		TeamsEnabled:             settings.TeamsEnabled, SubsitesEnabled: settings.SubsitesEnabled, SubsiteID: settings.SubsiteID,
 		RegistrationEnabled:                 settings.RegistrationEnabled,
 		EmailVerifyEnabled:                  settings.EmailVerifyEnabled,
 		ForceEmailOnThirdPartySignup:        settings.ForceEmailOnThirdPartySignup,

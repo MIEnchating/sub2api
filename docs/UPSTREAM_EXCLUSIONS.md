@@ -6818,3 +6818,124 @@ Go 1.27.5 下无需监听的 HTTP/JSON、日志隐私、请求预算、TLS 指�
 Release 工作流/打包/来源提交及版本/SHA256/更新 manifest 的 19 项测试通过；上游同步、发布恢复、工具链选择等 125 项测试通过（其中两项按既有条件跳过）；镜像发布脚本语法检查通过，未发现需要修改的发布配置或元数据。本轮只修改工作树，未提交、推送、打标签、发布、重启服务或访问密钥；版本仍为 `2026.10.23`，未发布新版本。完整验证由外层重跑，定向验证证据保存在 `/tmp/dec10-unit-repair/`。
 
 定向复验：Go 1.27.5 下以临时 `-overlay` 仅选择本文件的六个请求解析/审核测试，生产源码保持原样；共 80 个测试及子测试全部通过，包括原失败 `unicode_case_mask`、新增九种 disposition 情形和合法多图片输入。日志为 `requests.jsonl`，overlay 仅存 `/tmp`，未改变工作树中的测试、构建标签或外层验证命令。直接编译完整 service 单元测试包的首次复验报 `compile: signal: killed`；随后有内存上限的完整测试包编译长时间未完成，已停止，未计为通过。因此本轮确认请求解析定向回归通过，完整 service 及全量验证仍交外层执行。
+
+## 2026-12-11 主上游文本与语义冲突修复（20261211T163002Z-2950742，第 1/3 轮）
+
+使用已有引用审查 `HEAD=origin/main=b1f8381480`、`upstream/main=b87e267281`、`overdraft/sub2api-custom=eef892202b`、`ranxi/production=dd35083818` 的提交记录、双方差异和当前合并结果。按本轮明确授权没有 fetch、git add、提交、推送、打标签、发布或重启服务；工作树中七个文本冲突文件均已逐段处理，真实索引与全部 :2/:3 保留，UU 状态由外层最终暂存时清除。
+
+主上游 `3406fe721e` 修复按实际出站模型写入冷却和后续选择。合并 `model_rate_limit.go` 的规范模型候选键及完整九种端到端回归；`openai_gateway_passthrough.go` 的流式与非流式处理器均接收每次 attempt 的 `actualModel`。保留项目图片计费参数、reasoning effort、客户端工具还原、最终准入、部分 usage、HTTP2 已发送不重放及 Copilot 状态保护。`handleStreamingResponsePassthroughWithImage` 和图片静默时间来自发布基准已包含的项目提交 `5228d2dfb9`，不是本轮 fork 生图接线，不用主上游精简调用覆盖它。
+
+主上游 `a47c0f6450` 的 Go 1.27.5、x/net v0.64.0 及配套安全依赖已由前一候选安全修复完整接入。本轮核对双方 `go.mod` 和 `go.sum`，保留 Gin/validator/SQLite/BEpusdt 四项兼容 replace、全部项目依赖及全部历史校验和；主上游没有额外缺失的 checksum。三个 workflow 和 DEV_GUIDE 继续从选定源码 go.mod 读取版本并精确校验，保留单元测试分片、集成数据库/Redis、缓存隔离、race 回归、生产构建及发布元数据合同，不回退为硬编码 grep。
+
+累计窗口仍从实际稳定发布 `v2026.10.23=23fd587350eb02645d5cac41796f837b2fb957a5` 开始：本阶段候选可达 **5,889 个去重非合并上游提交**。三个当前引用的累计并集为 5,942 个；其中第三上游后续 53 个非合并提交尚未进入本阶段候选，负载均衡/排空、Gemini 协议、新视频任务页、团队资金及本日后续修复只完成来源审查，交后续第三上游合并阶段处理，不冒充本轮已合入。第二上游没有待合入提交。累计净差异和来源日志保存在 `/tmp/dec11-primary-review/`，不以本日增量代替发布窗口。
+
+累计继续保留第二上游质量恢复、严格分层/利润、Codex/Excel/BPS/Mihomo、普通账号和代理池、订单/发票/充值券/签到、QQ 运营与成长窗口、群宠上传/本地合成、探针计量、用户标签与成员管理、个人优先及标签最低价格和请求内报价冻结；保留第三上游已合入的真透传、WS 生命周期、DeepSeek 工具/文件归属、多分组/区域签名账务、SLA/免费层、MCP OAuth、Grok 视频、BEpusdt/C2C、兼容供应商、普通池权重/错误率保护、CAS 余额恢复、通道排序、Binance/OKX UID、代理报价及幂等分润、版本更新恢复。项目细粒度权限、Key/用户并发、采购与客户计费隔离、发送前复验保持。
+
+按主上游当前树检查：55 个 batch_image/image_task/image_intent 专属文件逐字节一致；普通生成、编辑、异步单图和原生批量运行时、路由、队列和计费保留。逐段复核共用 `handler/openai_images.go`、`service/openai_images.go`、`service/openai_images_responses.go`、`service/openai_image_size_routing.go` 和透传处理器，仅保留原有通用并发/权限/准入、严格层级和粘性绑定、健康统计、HTTP2 已发送保护、Excel 不支持端点拒绝及已发布项目生命周期适配。BPS 图片输入和中继、DeepSeek 视觉输入、QQ 上传与本地合成仍属非生成行为。
+
+再次明确排除前文 2026-12-10 主上游审查列明的 **63 个** fork 生图专属路径，以及第二阶段已排除的 `backend/migrations/384_qq_bot_pet_looks.sql`、`387_qq_bot_pet_portrait_draft.sql`、`434_qq_bot_pet_looks.sql`、`437_qq_bot_pet_portrait_draft.sql`（后面三项同属 backend/migrations）；共 67 个路径逐项确认不存在。完整精确路径写入本轮 decision 的 `excluded_batch_image_paths`。共享账号池专属 `backend/migrations/255_retire_shared_account_pool.sql`、`backend/migrations/retire_shared_account_pool_integration_test.go` 同样确认不存在。共用 QQ 命令/配置、宠物预览/接口、前端 QQ API/设置/中英文文案、agent_billing 和 model_plaza 的生成 Key/额度/路由及图片最低收费二开继续排除；普通池和非生图价格冻结不受影响。
+
+稳定基准 354 份 SQL、origin/main **624 份 SQL** 全部逐字节保留，38/127 个历史 checksum 无缺失。批量历史 159–169/187/234、已发布 QQ 302 历史表和 runner 的精确旧名/双 checksum 兼容保留；不恢复 QQ 生成运行时，不删除历史表、任务、记录或冻结余额。本轮没有新增/改号/改写迁移，不引入重复编号或冲突 DDL。用量写入仍为 73 参数，六处列清单顺序相同。
+
+累计未消除的具体风险仍包括：摘要认证/槽位/outbox 的新旧节点混跑不兼容；旧破坏性迁移已删除数据及 VM/代理出口恢复依赖历史备份/归档；旧 fork 供应商任务或 Redis 队列丢失任务的冻结余额人工对账；利润快照故障放行和 HTML 视觉裁判不可用时默认通过；IPv6 状态回滚/重叠段复用；链上或 UID 金额冷却复用、跨库共用收款身份和迟到/错额/查询窗口外到账的人工归属；充值券复用后的迟到支付、QQ 退款已发奖励及游标前迟到资格；黑名单初读失败/传播窗口、最终 DNS 与视觉 URL 持有者边界；已发生上游费用、有限断连 usage 排水、quota flusher/镜像竞态及真透传不可观察 usage；有限通知队列丢弃与凭据加密密钥持久化/一致性；AI 应急只确认调度缓存且历史持续增长；持续数据库故障时探针记录/采购费用丢失；模型指纹参考集和非 CAS 缓存旧值覆盖；图片文字审计盲区；processing 幂等异常退出需人工恢复；Binance 二维码内部 UID/金额未校验及 OKX 128 组凭据缓存上限。没有把工具、端口或工作流状态列作产品风险。
+
+验证证据在 `/tmp/dec11-primary-review/`：功能排除检查通过；CI 配置 7 项、同步/排除/安全工具链/输出/恢复 125 项（2 项既有条件跳过）、发布工具 19 项回归通过。独立临时索引和对象目录执行全树真实冲突标记与相对 HEAD 空白检查，均通过；真实索引保持不变。版本仍为 `2026.10.23`，本轮没有发布新版本，原因是仅授权工作树审查和修复。定向验证不替代外层完整普通/unit/integration、lint、安全和构建验收。
+
+后端验证补记：使用已有 Go 1.27.5 安全工具链和精确依赖，完整 service unit 测试包编译后，模型冷却、别名映射及 compact 相关原始定向回归通过（`go-unit-focused.log`）；`cmd/server` 默认优化生产构建通过（`go-build.log`，二进制仅存 `/tmp`）。没有更改生产依赖、测试断言、构建标签或工具链要求来绕过验证。
+
+
+## 2026-12-11 第三上游文本与语义冲突修复（20261211T163002Z-2950742，第 1/3 轮）
+
+继续当前 `ranxi/production` 合并，读取已有引用与三源累计提交：`HEAD=29fae21d9b`、`origin/main=b1f8381480`、`upstream/main=b87e267281`、`overdraft/sub2api-custom=eef892202b`、`ranxi/production=dd35083818`。累计窗口仍从已发布稳定版 `v2026.10.23=23fd587350eb02645d5cac41796f837b2fb957a5` 开始，覆盖 5,942 个去重非合并上游提交；本阶段新增 53 个 ranxi 非合并提交，前序未发布变化继续纳入审查和风险。只修改工作树，没有 fetch、git add、提交、推送、tag、发布或重启；真实索引与 :2/:3 保留，索引中的 UU 交外层最终暂存清除。
+
+逐段处理 44 个文本冲突文件及自动合并遗漏：保留精确 Go 工具链、版本 2026.10.23、项目 README/安装身份、原权限与并发、兜底分组、严格分层/利润、冻结价格、多区域计量、请求内用量快照、发送前复验和已发送不重放。合并团队/分站/视频仓储与 Wire provider、Gemini 协议桥接、HTTP2 原始 body 完整性、排空及路由规范化；避免重复构造 AccountPerformanceService 和重复注册 system/version。Ent 根据合并后的 schema 重新生成，修复 APIKey team_id 与既有 fallback_group_id、User subsite_id 混合造成的 runtime descriptor panic 及外键/索引错位。go.sum 逐行集合覆盖双方且与 HEAD 完全相同，保持既有排序和全部历史校验和。认证缓存 schema 升为 39，同时保留兜底/强制层级与分站字段。
+
+保留第三上游团队成员/邀请/独立钱包、并发预算与原子结算，白标分站域名/品牌/目录/主站统一收款及差价账本；功能默认关闭。团队 tk_ 凭据采用域分离 SHA256，只在仓储保留合法 tkh_ 摘要，公开认证拒绝直接提交 tkh_，避免与本项目个人摘要重复散列。个人轮换拒绝团队 Key，团队认证和 owner-auth 都重新检查成员、站点和资金归属；创建保留本项目兜底、映射、reasoning/context 等约束。团队不能使用个人订阅分组，包括新配置、旧数据、替代分组及兜底路径；按量兜底仍保留。个人资金围栏也进入逐命令结算路径，零金额请求在同一事务释放围栏，避免批量快路遗漏。
+
+保留负载均衡控制面板、Unix socket 控制器、站点清单约束、维护/排空、只读迁移预检和恢复现场；目标与恢复 Release 来源改为本项目 `MIEnchating/sub2api`，支持日期版本并继续校验完整提交、版本和 SHA256，不能下载 ranxi 发布包覆盖本项目。保留 Gemini 多上游协议/自动分流、工具 ID 与思考签名、Responses 会话归属，新 API 同站授权复用，视频所有者隔离的任务历史/安全播放与不可验证耗时留空，中文运维告警、HTTP2 无重放保护、裸 400 切号与合并兑换入口。第二上游累计质量恢复、严格层级/利润、Codex/Excel/BPS/Mihomo、普通账号代理池、订单/发票/充值券/签到、用户标签冻结价格、QQ 非生图运营/上传群宠和探针仍保留；主上游实际模型冷却、安全依赖、原生普通/编辑/异步/批量图片和前文全部累计更新继续保留。
+
+图片来源按当前主上游逐段核对。`handler/batch_image_handler.go`、`repository/batch_image_repo.go`、`service/batch_image.go`、`batch_image_billing_hold.go`、`batch_image_public.go` 恢复主上游字节；删除 ranxi 的 `repository/batch_image_agent_settlement.go`、`team_batch_money.go`、`handler/batch_image_team_owner_test.go`。共用 `repository/team_repo.go`、`team_runtime.go`、`usage_billing_repo.go`、`service/usage_billing.go`、`repository/team_billing_integration_test.go` 仅去除团队图片资金、冻结/收据/结算和对应专属测试，保留团队非图片结算及本项目原生个人图片 hold。`service/team_keys.go` 和统一准入阻止团队资金进入图片队列，图片输入/视觉理解保持；中英文 subsiteAdmin 删除 fork 图片能力和独立价格控制，保留视频价格。新团队迁移不添加 batch_image_jobs/team_id 或 batch_image_money_holds/team_id，不清理已有历史列或数据。
+
+55 个主上游图片专属路径中 53 个逐字节相同；仅 `handler/image_task_handler.go` 和对应测试保留来源 `a2d371f6a6`、`15d8704405` 的通用业务排空和终态存储重试：最多三次只重试存储，先观察已持久化终态，绝不重放生成/结算，未完成持久化保留排空计数。该处不保留 ranxi 的图片错误语义或团队图片资金接线。普通图片共用 handler/service 的项目准入/健康/并发/HTTP2 保护与发布基准既有透传生命周期保持。QQ/BPS 生成编辑、额外图片模型、专属计费/收据、队列、界面、文档和测试按此前清单继续明确排除；本轮 86 条路径逐项证据在 `/tmp/dec11-ranxi-review/excluded-audit.json`。共享池专属 `backend/migrations/255_retire_shared_account_pool.sql`、`backend/migrations/retire_shared_account_pool_integration_test.go` 仍明确排除，DTO 不恢复共享池展示字段，普通账号/代理池不受影响。
+
+新增 ranxi SQL 413–416 与本项目已发布编号冲突，分别移至 438_video_task_history、439_video_task_observations、440_white_label_subsites、441_company_teams。前三份 DDL 字节不改，441 仅剔除两条 fork 图片资金 DDL；runner 记录四个精确旧名及原始/TrimSpace 校验和。精确旧 416 已含全部团队核心 DDL，兼容登记后不重复执行非幂等 DDL；已有图片列、历史表/记录、冻结余额均不删改。稳定基准 354 份 SQL、origin/main 624 份 SQL 全部逐字节保留，对应 38/127 个历史 checksum 无缺失；用量写入 73 参数及六处列清单一致。没有执行数据库操作。
+
+本轮新边界：请求/结算结果不明或进程崩溃时，team_request_leases/personal_transfer_leases 故意不自动过期，相关转账可能保持锁定，需要核对已发生用量后人工恢复；异步图片终态存储三次均失败时排空计数保持，恢复存储本身不会自动清除，强制重启可能丢失尚未存储的结果。新增团队/分站 schema 与旧节点混跑仍不保证资金/认证兼容，不能把旧版本回滚当作无损降级。前文累计的认证/槽位/outbox 混跑、历史破坏性数据与冻结余额对账、支付迟到归属、利润失败放行、usage/通知/探针丢失及审计边界等具体风险继续适用。
+
+验证证据统一放在 `/tmp/dec11-ranxi-review/`。完整 vue-tsc、变更前端 10 套件 56 项、88 个变更文件 ESLint、生产前端构建、负载均衡离线 36 项、上游同步 125 项（两项既有跳过）和独立迁移 runner 回归通过；不将定向验证冒充完整普通/unit/integration、lint、安全和构建验收，完整验证仍由外层运行。本次未发布新版本，原因是授权仅为工作树冲突审查和修复。
+
+
+资金生命周期复核补记：统一准入将已有资金围栏与通用 `RetainBusinessTask` 生命周期组合，原生异步图片只保留个人资金转账围栏的通用保护，不接入团队图片生成/队列/计费。WS 在一条连接内可连续多轮结算，`TeamRequest.RetainForConnection` 使每轮命令不删除连接级围栏，直至连接和全部用量 worker 结束；避免首轮 SQL 删除租约导致次轮预算失败或个人余额提前转出。普通单次请求继续采用结算事务内释放；不明结果继续保留围栏。新增团队按量/个人订阅路由隔离、共享分组不被修改、个人/团队连接围栏与异步引用回归。
+
+较宽后端选择已完成全部测试包编译，原 Ent 初始化 panic 和重复路由 panic 消除；middleware/routes 两包通过。其余所选失败日志均为 miniredis/httptest 本地端口 `socket: operation not permitted`，未放宽生产约束或修改失败断言。沙箱外复验被自动审批拒绝（`approval request failed`）；这不是合并风险。改用无需端口的精确回归继续验证，完整端口相关验收交外层。
+
+
+最终定向验证补记：`go-service-noport.log` 的完整 service unit 测试包编译及团队/分站/Gemini 协议回归通过，覆盖新增路由资金归属和 WS 围栏；`go-repository-noport.log` 的摘要查询、零费用围栏、HTTP2 body 反馈和迁移 runner/checksum 回归通过；`go-server-noport.log` 的完整管理路由权限合同、规范路径、排空和异步图片终态恢复通过；`go-nonservice-noport.log` 的 handler/server/middleware/routes 定向回归全部通过（其中 repository 无匹配项，不计为仓储验证，仓储以上述独立日志为准）。最终生产构建 `build-verified.log` 返回 0，`server-verified -version` 初始化正常且版本为 2026.10.23。前端最终两个文案修改的 ESLint 复验通过，临时 node_modules 链接已移除。最终真实索引仍与修复前 SHA256 一致；schema 九字段校验、临时索引冲突标记/空白及来源排除检查通过。
+
+
+## 2026-12-11 最终三上游兼容审查（20261211T163002Z-2950742，第 1/3 轮）
+
+继续前两阶段候选 `05d7d0b89d`，使用已有 `upstream/main=b87e267281`、`overdraft/sub2api-custom=eef892202b`、`ranxi/production=dd35083818`；三个引用均已成为候选祖先，第三上游没有尚未合入的提交。累计审查窗口仍从稳定发布 `v2026.10.23=23fd587350eb02645d5cac41796f837b2fb957a5` 开始，覆盖 5,942 个去重非合并上游提交，包含前序已合入而尚未发布的全部变化。未 fetch、git add、提交、推送、打 tag、发布或重启服务；真实索引保持本轮开始时字节，前两阶段的双方实现仍可由候选父提交核对。
+
+最终逐段复查发现 `6f43d5c0f1` 的 Gemini 多协议共用适配器仍包含 fork 新增的 `ImageCount/ImageSize/ImageOutputSizes/ImageSizeBreakdown` 等图片计费接线。删除 `backend/internal/service/forward_result_adapter.go:AdaptOpenAIForwardResult` 的该段，仅保留文本、缓存、工具、音频及通用观测字段。`backend/internal/service/gemini_upstream_protocol.go:forwardGeminiCompatible` 在选中原生 Gemini 分支之后、任何兼容上游发送之前拒绝生图声明/模型和图片输出 modalities；原生 OpenAI/Gemini 生图不经过该拒绝分支。`gemini_upstream_protocol_test.go` 新增发送前拒绝及视觉输入/普通函数成功转发回归，协议文档同步说明能力边界。以上四个共用路径补入生图二开排除记录，不删除共用文件中的非生图协议修复。
+
+沿用并重新核对前两阶段 86 条图片删除/恢复/明确排除路径，保留主上游普通生成、编辑、异步单图及原生批量的路由、运行时、队列、hold 和计费；共享池两条专属迁移/测试继续不存在。主上游图片相关文件按更宽文件名集合核对 63 个，61 个逐字节相同；差异仍仅异步 handler 与测试的通用业务排空和终态存储重试，不重放生成或结算。既有机器规则的 55 个专属文件集合仍为 53 个相同和相同的两处通用差异。
+
+稳定基准 354 份 SQL、origin/main 624 份 SQL 和对应 38/127 个历史 checksum 均保留；批量历史 159–169/187/234 及 QQ 历史迁移不改写，旧表、记录、任务和冻结余额不删除。438–441 的迁移重编号与精确旧名/checksum 兼容按前阶段保留；本阶段未修改 SQL。用量写入 73 参数及六处列清单一致，真实冲突标记和临时索引空白检查通过。
+
+第二上游的严格分层/利润、质量恢复、普通账号/代理池、Codex/Excel/BPS/Mihomo、订单/发票/充值券/签到、QQ 非生图运营/上传群宠、用户标签冻结价格及探针继续保留。第三上游的团队/分站、负载均衡/排空、Gemini 文本工具/视觉多协议、视频任务、中文告警及前序真透传/WS、DeepSeek、多分组/区域账务、SLA/MCP、支付/UID、CAS 余额恢复及代理分润继续保留；团队图片资金、QQ/BPS 生图及共享账号池不恢复。细粒度权限、Key/用户并发、发送前复验、冻结报价与已发送不重放仍保留。
+
+前文累计 18 项具体产品/数据风险继续适用，包括认证/资金 schema 混跑、历史数据与冻结余额人工对账、利润/视觉失败放行、迟到支付和奖励、用量/通知/探针丢失、审计边界、资金围栏与异步终态人工恢复；没有将工具、端口或远程工作流状态列入风险。最终证据集中于 `/tmp/dec11-final-review/`，完整普通/unit/integration、lint、安全及构建总验收仍由外层执行。本轮没有发布新版本，版本保持 2026.10.23。
+
+最终验证补记：修复后完整 service unit 测试包编译及团队/分站/Gemini 协议和资金围栏定向回归通过，新增生图拒绝/视觉输入保留用例通过；默认优化后端生产构建通过，产物仅位于 `/tmp/dec11-final-review/server`。仓储迁移/checksum/摘要/围栏/HTTP2 定向回归、125 项上游同步回归（2 项既有跳过）、36 项负载均衡回归通过；来源排除检查、历史迁移保护、真实冲突标记、临时索引空白及九字段 decision schema 校验通过。前两阶段的前端类型/测试/lint/生产构建证据继续有效，本阶段没有修改前端。
+
+
+## 2026-12-11 最终三上游兼容审查续修（20261211T163002Z-2950742，第 2/3 轮）
+
+上一轮工作树修改完整保留；外层报告失败原因为 JSON 在 summary 字符串中截断，本轮不以该输出替代代码核对。继续使用已有三个上游引用，从 v2026.10.23 复核全部累计窗口：三个来源分别含 670/765/5171 个非合并提交，去重 5942 个，均已成为候选祖先。
+
+再次逐段核对 Gemini 桥接发现别名绕过：只检查入参 OpenAI 生图意图会漏掉账号映射后的图片模型及 Gemini 图片模型。`backend/internal/service/gemini_upstream_protocol.go:forwardGeminiCompatible` 现在同时检查入参、账号映射后的 OpenAI/Gemini 模型及 Gemini 图片输出声明（复用主上游枚举解析，包含数字 IMAGE=2）。检查仍在原生 Gemini 分支之后，保留主上游原生图片能力；图片输入、普通函数工具、缓存/文本计费保持。对应测试覆盖原始 Gemini 图片模型、models/ 前缀、两种模型别名及数字枚举。`forward_result_adapter.go` 上轮去除 fork 图片数量/尺寸计费接线的修改继续保留，原生 token 遥测不删改。协议文档同步说明模型映射边界。
+
+重新逐项核对 90 条图片排除/恢复路径和 2 条共享池专属路径；63 个主上游图片专属文件中 61 个字节一致，差异仍仅异步 handler/测试的通用排空和终态存储重试，不重放生成/结算。共用普通图片 handler/service/Responses 逐段核对，仅保留项目准入/并发/健康、严格层级/粘性与通用 HTTP2 无重放保护。441 与第三上游原 416 的 SQL 差异只有两条图片资金 ALTER，438–441 新编号互不重复；历史迁移和 checksum、旧表/任务/记录/冻结余额保持。无新增 SQL 或数据库操作。
+
+累计功能和具体产品/数据风险沿用前文，包含前序已合入尚未发布的更新，不将环境限制列作产品风险。本轮证据位于 `/tmp/dec11-final-review-round2/`。仅修改工作树，真实索引保持字节不变；未 fetch、git add、提交、推送、打 tag、发布或重启。版本仍为 2026.10.23。
+
+本轮验证补记：完整 service unit 测试包编译及团队/分站/Gemini 桥接、主上游图片门禁与资金围栏定向回归通过；仓储迁移/checksum/摘要/围栏/HTTP2 定向回归通过；默认优化后端生产构建及二进制版本初始化通过。功能排除、历史迁移保护、真实冲突标记、临时索引空白及完整九字段 decision 校验通过。前端未修改，完整总验收仍由外层执行。
+
+
+## 2026-12-11 最终三上游兼容审查复核（20261211T163002Z-2950742，第 3/3 轮）
+
+继续前两轮工作树逐文件复核，三个已有引用仍为 `upstream/main=b87e267281`、`overdraft/sub2api-custom=eef892202b`、`ranxi/production=dd35083818`，均为候选祖先。完整未发布窗口从 `v2026.10.23=23fd587350eb02645d5cac41796f837b2fb957a5` 起，三个来源分别 670/765/5171 个非合并提交，去重 5942 个。前两轮外层报告均在 summary 字符串处截断；本轮完整九字段 JSON 另存 `/tmp/dec11-final-review-round3/decision.json` 并校验，最终输出也保持完整对象。
+
+保留前两轮 `forward_result_adapter.go:AdaptOpenAIForwardResult` 删除 fork 图片数量/尺寸计费接线，以及 `gemini_upstream_protocol.go:forwardGeminiCompatible` 的模型名、映射后模型、生图工具和数字 IMAGE 模态拒绝。扩充原回归为三种入站 × 三种兼容上游 × 十种生图声明的发送前拒绝；新增固定原生 Gemini 与自动模式选择原生 Gemini 时仍发送图片模型及 IMAGE 输出声明的回归。图片输入/普通函数工具的成功转发断言保留。主上游原生普通、编辑、异步单图与批量生图保持，63 个专属文件中 61 个字节一致，另两处仅通用排空与终态存储重试；共同文件中的并发/权限、准入/健康、HTTP2 不重放和 Excel 不支持端点拒绝保持。
+
+重新核对 90 条 fork 生图删除/恢复/明确排除路径及两条共享池专属路径，完整清单写入 decision，专属路径不存在，共用文件只排除对应接线。团队/分站、负载均衡、Gemini 非生成多协议、视频历史、安全播放、告警、第二上游 QQ 非生成运营/上传群宠、标签冻结价格及前文全部累计非排除功能保持。
+
+稳定基准 354 份 SQL、origin/main 的 624 份 SQL 逐字节保留，对应 38/127 个历史 checksum 无缺失。438–441 的 canonical 文件逐字节 hash 和旧名账本 TrimSpace hash 分别核对，438–440 保持来源 DDL，441 仅删去来源两条图片资金扩展 DDL；不重复执行已存在的核心 DDL，不删除旧图片列、历史数据或冻结余额。这里 `fileChecksum` 校验新文件原始字节，`checksum` 校验旧文件 TrimSpace 后的账本值，两个角色不混用。用量写入 73 参数与六处列清单一致。
+
+前文 18 项累计具体产品/数据风险继续适用，未因报告重试而省略先前未发布变化；运行环境及工具状态不计为风险。证据位于 `/tmp/dec11-final-review-round3/`，真实索引字节保持不变，未执行 fetch、git add、commit、push、tag、发布或重启。版本仍为 2026.10.23，本次未发布新版本；完整总验收交外层执行。
+
+验证补记：完整 service unit 测试包编译及团队/分站、Gemini 协议矩阵、图片拒绝/原生分支保留和资金围栏定向回归通过；仓储迁移/checksum/摘要/围栏/HTTP2 定向回归通过。报告输出回归 3 项和排除规则回归 12 项通过。增量及稳定基准以来累计空白检查、全树冲突标记、历史迁移保护、来源排除及完整九字段 schema 均通过；真实索引未变。未修改生产构建选项或测试断言来规避验证。
+
+
+## 2026-12-11 候选全量验证集中修复（20261211T163002Z-2950742，第 1/3 轮）
+
+逐份读取普通、unit、integration 三项失败检查的独立日志（`zq9R6b`、`DrqiOh`、`rQhLaR`），覆盖全部四个失败测试：DTO 团队 Key 脱敏、文本端点适配器图片计费预期、团队结算幂等与并发预算。团队生产创建/轮换写入合法 `tkh_` 摘要也被历史个人 Key 约束拒绝，因此新增 `442_team_api_key_digest_compat.sql`：只允许绑定团队的记录使用精确 64 位小写十六进制团队摘要，继续拒绝明文、畸形摘要及个人记录使用团队摘要，不修改 300、441 或其他历史迁移，不改写旧数据、任务或冻结余额。集成夹具改用合法摘要并经过生产仓储创建，保留原结算/幂等/并发/资金围栏断言；增加创建、轮换、迁移重跑保留数据和个人约束边界回归。
+
+DTO 默认继续脱敏，团队摘要/历史存储值不回显。修正过期的明文断言；团队创建/轮换使用既有 `APIKeySecret` 一次性响应，避免新凭据被掩码后无法使用，默认列表/更新仍不泄露凭据，幂等存储表示继续去除原文。原权限、密码/TOTP 验证、团队/成员/站点检查和调度/计费边界保留。
+
+`composite_generic_pool_text_endpoints_test.go` 原图片数量/尺寸映射断言来自 fork 生图二开，按 `forward_result_adapter.go` 已审查的排除边界改为明确验证这些字段不传递；保留搜索计数、文本与主上游原生图片 token 遥测断言及全部端点委派谓词。本轮该测试路径补入生图二开排除记录，共用适配器不恢复 fork 图片计费。主上游普通、编辑、异步和原生批量图片运行时均不修改，图片输入/视觉能力保留；无新增共享池功能或未解决冲突。
+
+使用已有三上游引用核对，未 fetch。63 个主上游图片专属文件保持前序来源结果：61 个字节一致，仅异步 handler/测试保留已审查的通用排空与终态存储重试。稳定版 354 份 SQL、origin/main 的 624 份 SQL 逐字节保留，38/127 个历史 checksum 无缺失；用量 73 参数及六处列清单一致。真实索引不修改，冲突标记与空白使用临时索引检查。证据位于 `/tmp/dec11-concentrated-repair/`。本轮只修改工作树，未提交、推送、打标签、发布、重启服务或访问密钥；版本保持 `2026.10.23`，未发布新版本，完整验证交外层脚本重跑。
+
+验证补记：DTO 原失败及一次性序列化、handler 端点委派原失败及凭据幂等存储回归通过；仓储 unit 摘要查询/零费用围栏/迁移 runner 定向回归通过。完整仓储 integration 测试包编译成功。Release 工作流/打包/来源提交及版本/SHA256/更新清单 19 项、发布恢复 6 项、同步自动化 125 项（2 项既有条件跳过）、排除规则 12 项通过；发布镜像脚本语法及来源排除检查通过，发布配置/元数据无需修改。
+
+两项团队结算原失败（`TestCompanyTeamBillingFundsAndQuoteRemainIdempotent`、`TestCompanyTeamConcurrentReservationsShareBudget`）和新增迁移/轮换回归的实库运行未完成：原错误均为 `api_keys_digest_only` 拒绝非法 `tkh_UUID`，已修正夹具并新增生产兼容迁移；本轮实库执行命令被自动审批返回 `approval request failed`，不能把集成包编译当作实库通过。专用 PostgreSQL/Redis 测试容器已启动，但测试执行及清理命令均被自动审批拒绝，残留名称为 `sub2api-dec11-repair1-postgres`、`sub2api-dec11-repair1-redis`；未连接或重启现有服务。上述执行边界不作为产品风险，完整实库验证由外层重跑。
+
+## 2026-12-11 候选全量验证集中修复（20261211T163002Z-2950742，第 2/3 轮）
+
+读取完整失败清单及唯一失败检查的独立日志 `gXye43`，确认仅 `TestCompanyTeamCredentialMigrationPreservesDigestOnlyAndRotation` 失败：清空 `team_id` 时，441 的 `BEFORE UPDATE` 资金归属不可变触发器先于 442 的摘要 CHECK 约束拒绝操作，实际错误为 `api key funding scope is immutable`。修正测试的错误来源断言，并查询确认失败后团队 ID 和原摘要均未改变；保留摘要格式、个人 Key 不得使用团队摘要、迁移重跑、轮换、余额及结算/并发预算断言。不修改生产代码、历史迁移或 442 兼容迁移。
+
+沿用已有三个上游引用，来源排除检查通过。扩大原生图片文件名核对范围，含生成的 ent 文件共 92 份，仅异步 handler 及其测试保持前文已审查的通用排空/终态存储重试差异；本轮没有图片运行时修改、新增排除路径、共享池实现或未解决冲突。稳定版 354 份、origin/main 的 624 份 SQL 原文及对应 38/127 个历史 checksum 全部保留；用量 73 参数与六处列清单一致。Release 工作流/打包/元数据 19 项及上游同步回归 125 项（2 项既有条件跳过）通过，发布镜像脚本语法通过，发布配置无需修改。证据位于 `/tmp/dec11-concentrated-repair2/`；完整验证由外层重跑，版本保持 `2026.10.23`，本轮未发布。
+
+实库验证补记：使用 Go 1.27.5、Testcontainers 新建的一次性 PostgreSQL 18.1 / Redis 8.4，完整仓储 integration 包运行 `^TestCompanyTeam`，三项团队结算幂等、并发预算、迁移/摘要/轮换回归全部通过（45.313s），包括本轮唯一失败测试。源码只读挂载，不连接现有业务数据库，也不复用上一轮残留测试容器；未 fetch、提交、推送、打 tag、发布、重启服务或访问密钥。

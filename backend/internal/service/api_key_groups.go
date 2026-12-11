@@ -129,12 +129,18 @@ func (s *APIKeyService) PinAPIKeyGroup(ctx context.Context, key *APIKey, id int6
 }
 
 func (s *APIKeyService) apiKeyWithGroup(ctx context.Context, key *APIKey, group *Group) (*APIKey, error) {
+	if key.TeamID != nil && group.IsSubscriptionType() {
+		return nil, ErrTeamSubscriptionNotSupported
+	}
 	copyKey := *key
 	copyKey.ModelMapping = maps.Clone(key.ModelMapping)
 	copyUser := *key.User
 	copyKey.User = &copyUser
 	id := group.ID
 	copyKey.GroupID, copyKey.Group = &id, group
+	if copyKey.TeamID != nil {
+		copyKey.Group = teamUsageGroup(group)
+	}
 	// An explicitly selected group remains a normal route even if older
 	// data also lists it as the fallback, which would otherwise look active.
 	if copyKey.FallbackGroupID != nil && *copyKey.FallbackGroupID == id {

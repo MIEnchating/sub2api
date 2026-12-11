@@ -926,3 +926,7 @@ Copyright (c) 2026 Wesley Liddick
 **如果觉得有用，请给个 Star 支持一下！**
 
 </div>
+
+### 团队、分站与多节点运维
+
+本轮保留 ranxi2001 的[团队钱包与白标分站](docs/team-and-subsites.md)、[Gemini 上游协议切换](docs/gemini-upstream-protocols.md)、按所有者隔离的视频任务记录和安全播放，以及[负载均衡面板、排空与滚动恢复](docs/load-balancer.md)。分站由主站统一收款并登记差价，登记结算不会自动打款；外部负载均衡须使用 `/readyz`。团队 Key 使用非图片用量结算，原生图片任务继续使用个人 Key。

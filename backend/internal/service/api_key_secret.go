@@ -46,7 +46,7 @@ func (s *APIKeyService) Regenerate(ctx context.Context, id, userID int64) (*APIK
 	if err != nil {
 		return nil, err
 	}
-	if key == nil || key.UserID != userID {
+	if key == nil || key.UserID != userID || key.TeamID != nil {
 		return nil, ErrAPIKeyNotFound
 	}
 	repo, ok := s.apiKeyRepo.(apiKeySecretRepository)
@@ -105,6 +105,13 @@ func (s *APIKeyService) GetForOwnerAuth(ctx context.Context, id, userID int64) (
 	}
 	if key == nil || key.UserID != userID {
 		return nil, ErrAPIKeyNotFound
+	}
+	if key.TeamID != nil {
+		return s.validateTeamAPIKey(ctx, key)
+	}
+	key, err = s.validateSiteKey(ctx, key)
+	if err != nil {
+		return nil, err
 	}
 	s.compileAPIKeyIPRules(key)
 	return key, nil
